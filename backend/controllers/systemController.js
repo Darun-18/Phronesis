@@ -1,26 +1,26 @@
 import { env } from '../config/env.js';
 
-export const getHealth = (req, res) => {
+export const getHealth = (_req, res) => {
   res.status(200).json({
     success: true,
     data: {
       service: 'smart-college-notebook-api',
       status: 'ok',
-      phase: 1,
+      phase: 9,
       environment: env.nodeEnv,
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
       dependencies: {
         mysql: env.databaseConfigured ? 'configured' : 'pending_manual_setup',
         storage: env.storageProvider,
-        aiService: 'planned_phase_7',
-        payments: 'planned_phase_8',
+        aiService: env.aiServiceUrl,
+        payments: env.razorpayKeyId && env.razorpayKeySecret ? 'configured' : 'pending_manual_setup',
       },
     },
   });
 };
 
-export const getPlatformMeta = (req, res) => {
+export const getPlatformMeta = (_req, res) => {
   res.status(200).json({
     success: true,
     data: {
@@ -30,15 +30,15 @@ export const getPlatformMeta = (req, res) => {
       visibilityLevels: ['PRIVATE', 'COLLEGE', 'PUBLIC', 'LINK'],
       roles: ['STUDENT', 'MODERATOR', 'COLLEGE_ADMIN', 'SUPER_ADMIN'],
       roadmapPhases: [
-        { phase: 1, name: 'Project Initialisation & Foundation', status: 'active' },
-        { phase: 2, name: 'MySQL, Prisma & Authentication', status: 'upcoming' },
-        { phase: 3, name: 'Academic Structures & Dashboard', status: 'upcoming' },
-        { phase: 4, name: 'Personal Notebook & Document Viewer', status: 'upcoming' },
-        { phase: 5, name: 'Shared Academic Library & Versioning', status: 'upcoming' },
-        { phase: 6, name: 'Collaboration, Ratings & Moderation', status: 'upcoming' },
-        { phase: 7, name: 'FastAPI & Gemini AI Study Assistant', status: 'upcoming' },
-        { phase: 8, name: 'Subscriptions, Credits & Razorpay', status: 'upcoming' },
-        { phase: 9, name: 'Security, Performance & Deployment', status: 'upcoming' },
+        { phase: 1, name: 'Project Initialisation & Foundation', status: 'completed' },
+        { phase: 2, name: 'MySQL, Prisma & Authentication', status: 'implemented' },
+        { phase: 3, name: 'Academic Structures & Dashboard', status: 'implemented' },
+        { phase: 4, name: 'Personal Notebook & Document Viewer', status: 'implemented' },
+        { phase: 5, name: 'Shared Academic Library & Versioning', status: 'implemented' },
+        { phase: 6, name: 'Collaboration, Ratings & Moderation', status: 'implemented' },
+        { phase: 7, name: 'FastAPI & Gemini AI Study Assistant', status: 'implemented' },
+        { phase: 8, name: 'Subscriptions, Credits & Razorpay', status: 'implemented' },
+        { phase: 9, name: 'Security, Performance & Deployment', status: 'implemented' },
       ],
     },
   });

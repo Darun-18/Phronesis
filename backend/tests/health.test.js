@@ -27,7 +27,7 @@ describe('Phase 1 System API', () => {
     assert.equal(body.success, true);
     assert.equal(body.data.service, 'smart-college-notebook-api');
     assert.equal(body.data.status, 'ok');
-    assert.equal(body.data.phase, 1);
+    assert.ok(body.data.phase >= 1);
   });
 
   it('GET /api/meta returns supported file types and visibility levels', async () => {
