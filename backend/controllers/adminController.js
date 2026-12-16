@@ -1,7 +1,16 @@
 import { prisma } from '../config/prisma.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 
-export const getPlatformStats = asyncHandler(async (_req, res) => {
+export const getPlatformStats = asyncHandler(async (req, res) => {
+  let collegeScope = null;
+  if (req.user.role === 'COLLEGE_ADMIN') {
+    const memberships = await prisma.collegeMembership.findMany({
+      where: { userId: req.user.id },
+      select: { collegeId: true },
+    });
+    collegeScope = memberships.map((m) => m.collegeId);
+  }
+
   const [
     totalUsers,
     totalColleges,
@@ -11,16 +20,40 @@ export const getPlatformStats = asyncHandler(async (_req, res) => {
     activeSubscriptions,
     aiUsageAgg,
   ] = await Promise.all([
-    prisma.user.count({ where: { status: { not: 'DELETED' } } }),
-    prisma.college.count(),
-    prisma.resource.count({ where: { status: { not: 'REMOVED' } } }),
-    prisma.resource.count({ where: { status: 'ACTIVE', visibility: 'PUBLIC' } }),
-    prisma.report.count({ where: { status: 'OPEN' } }),
-    prisma.subscription.count({ where: { status: 'ACTIVE' } }),
-    prisma.aiUsage.aggregate({
-      _sum: { creditsUsed: true, inputTokens: true, outputTokens: true },
-      _count: { id: true },
+    collegeScope
+      ? prisma.collegeMembership.count({ where: { collegeId: { in: collegeScope } } })
+      : prisma.user.count({ where: { status: { not: 'DELETED' } } }),
+    collegeScope
+      ? prisma.college.count({ where: { id: { in: collegeScope } } })
+      : prisma.college.count(),
+    prisma.resource.count({
+      where: {
+        status: { not: 'REMOVED' },
+        ...(collegeScope ? { collegeId: { in: collegeScope } } : {}),
+      },
     }),
+    prisma.resource.count({
+      where: {
+        status: 'ACTIVE',
+        visibility: 'PUBLIC',
+        ...(collegeScope ? { collegeId: { in: collegeScope } } : {}),
+      },
+    }),
+    prisma.report.count({
+      where: {
+        status: 'OPEN',
+        ...(collegeScope ? { resource: { collegeId: { in: collegeScope } } } : {}),
+      },
+    }),
+    collegeScope
+      ? Promise.resolve(0)
+      : prisma.subscription.count({ where: { status: 'ACTIVE' } }),
+    collegeScope
+      ? Promise.resolve({ _sum: { creditsUsed: 0 }, _count: { id: 0 } })
+      : prisma.aiUsage.aggregate({
+          _sum: { creditsUsed: true, inputTokens: true, outputTokens: true },
+          _count: { id: true },
+        }),
   ]);
 
   res.json({
@@ -78,54 +111,6 @@ export const updateUserRoleOrStatus = asyncHandler(async (req, res) => {
     select: { id: true, name: true, email: true, role: true, status: true, aiCredits: true },
   });
   res.json({ success: true, data: { user } });
-});
-
-export const createCollege = asyncHandler(async (req, res) => {
-  const college = await prisma.college.create({
-    data: {
-      name: req.body.name,
-      shortCode: req.body.shortCode || null,
-      location: req.body.location || null,
-      website: req.body.website || null,
-      verificationStatus: req.body.verificationStatus || 'VERIFIED',
-    },
-  });
-  res.status(201).json({ success: true, data: { college } });
-});
-
-export const createDepartment = asyncHandler(async (req, res) => {
-  const dept = await prisma.department.create({
-    data: {
-      collegeId: Number(req.body.collegeId),
-      name: req.body.name,
-      code: req.body.code || null,
-    },
-  });
-  res.status(201).json({ success: true, data: { department: dept } });
-});
-
-export const createSubject = asyncHandler(async (req, res) => {
-  const subject = await prisma.subject.create({
-    data: {
-      courseId: Number(req.body.courseId),
-      semesterId: Number(req.body.semesterId),
-      name: req.body.name,
-      code: req.body.code || null,
-    },
-  });
-  res.status(201).json({ success: true, data: { subject } });
-});
-
-export const createSubjectUnit = asyncHandler(async (req, res) => {
-  const unit = await prisma.subjectUnit.create({
-    data: {
-      subjectId: Number(req.body.subjectId),
-      unitNumber: Number(req.body.unitNumber),
-      title: req.body.title,
-      description: req.body.description || null,
-    },
-  });
-  res.status(201).json({ success: true, data: { unit } });
 });
 
 export const upsertPlan = asyncHandler(async (req, res) => {

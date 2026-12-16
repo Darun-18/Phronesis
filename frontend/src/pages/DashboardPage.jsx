@@ -41,7 +41,8 @@ export default function DashboardPage() {
             <p className="mt-1 text-sm text-slate-600">
               {membership?.college?.name || 'College not set'} &bull;{' '}
               {membership?.department?.name || 'Department not set'} &bull;{' '}
-              {membership?.programme?.name || 'Programme not set'} &bull; Semester{' '}
+              {membership?.programme?.name || 'Programme not set'}
+              {membership?.course?.name ? ` • ${membership.course.name}` : ''} &bull; Semester{' '}
               {membership?.currentSemester || 1}
             </p>
           </div>

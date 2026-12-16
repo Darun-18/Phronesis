@@ -1,18 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import PublicLayout from '../layouts/PublicLayout';
-import { apiClient, getErrorMessage } from '../services/api';
+import { getErrorMessage } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useAcademicCascade } from '../hooks/useAcademicCascade';
 
 export default function RegisterPage() {
   const { register } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
 
-  const [colleges, setColleges] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [programmes, setProgrammes] = useState([]);
+  const {
+    colleges,
+    departments,
+    programmes,
+    courses,
+    semesters,
+    selection,
+    setCollegeId,
+    setDepartmentId,
+    setProgrammeId,
+    setCourseId,
+    setCurrentSemester,
+  } = useAcademicCascade();
+
   const [customCollege, setCustomCollege] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -22,35 +34,20 @@ export default function RegisterPage() {
     email: '',
     password: '',
     confirmPassword: '',
-    collegeId: '',
     collegeName: '',
-    departmentId: '',
-    programmeId: '',
-    currentSemester: 1,
   });
 
-  useEffect(() => {
-    apiClient
-      .get('/colleges')
-      .then((res) => setColleges(res.data.data.colleges || []))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!form.collegeId) {
-      setDepartments([]);
-      setProgrammes([]);
-      return;
-    }
-    apiClient
-      .get(`/departments?collegeId=${form.collegeId}`)
-      .then((res) => setDepartments(res.data.data.departments || []))
-      .catch(() => {});
-    apiClient
-      .get(`/programmes?collegeId=${form.collegeId}`)
-      .then((res) => setProgrammes(res.data.data.programmes || []))
-      .catch(() => {});
-  }, [form.collegeId]);
+  const handleToggleCustomCollege = () => {
+    setCustomCollege((prev) => {
+      const next = !prev;
+      if (next) {
+        setCollegeId('');
+      } else {
+        setForm((f) => ({ ...f, collegeName: '' }));
+      }
+      return next;
+    });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -62,13 +59,14 @@ export default function RegisterPage() {
         email: form.email,
         password: form.password,
         confirmPassword: form.confirmPassword,
-        currentSemester: Number(form.currentSemester),
+        currentSemester: Number(selection.currentSemester || 1),
         ...(customCollege
           ? { collegeName: form.collegeName }
           : {
-              collegeId: form.collegeId ? Number(form.collegeId) : undefined,
-              departmentId: form.departmentId ? Number(form.departmentId) : undefined,
-              programmeId: form.programmeId ? Number(form.programmeId) : undefined,
+              collegeId: selection.collegeId ? Number(selection.collegeId) : undefined,
+              departmentId: selection.departmentId ? Number(selection.departmentId) : undefined,
+              programmeId: selection.programmeId ? Number(selection.programmeId) : undefined,
+              courseId: selection.courseId ? Number(selection.courseId) : undefined,
             }),
       };
       await register(payload);
@@ -152,13 +150,15 @@ export default function RegisterPage() {
 
             <div className="border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-semibold text-slate-700">College</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  University / College
+                </label>
                 <button
                   type="button"
-                  onClick={() => setCustomCollege((prev) => !prev)}
+                  onClick={handleToggleCustomCollege}
                   className="text-xs font-semibold text-navy-700 hover:underline"
                 >
-                  {customCollege ? 'Choose from listed colleges' : 'My college is not listed'}
+                  {customCollege ? 'Choose from listed institutions' : 'My institution is not listed'}
                 </button>
               </div>
 
@@ -168,26 +168,19 @@ export default function RegisterPage() {
                   required
                   value={form.collegeName}
                   onChange={(e) => setForm({ ...form, collegeName: e.target.value })}
-                  placeholder="Enter your college full name"
+                  placeholder="Enter your institution full name"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
                 />
               ) : (
                 <select
-                  value={form.collegeId}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      collegeId: e.target.value,
-                      departmentId: '',
-                      programmeId: '',
-                    })
-                  }
+                  value={selection.collegeId}
+                  onChange={(e) => setCollegeId(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
                 >
-                  <option value="">Select College (Optional)</option>
+                  <option value="">Select Institution (Optional)</option>
                   {colleges.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
+                      {c.name} ({c.institutionType || 'COLLEGE'})
                     </option>
                   ))}
                 </select>
@@ -199,11 +192,14 @@ export default function RegisterPage() {
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">Department</label>
                   <select
-                    value={form.departmentId}
-                    onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
+                    disabled={!selection.collegeId}
+                    value={selection.departmentId}
+                    onChange={(e) => setDepartmentId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
                   >
-                    <option value="">Select Department</option>
+                    <option value="">
+                      {selection.collegeId ? 'Select Department' : 'Select institution first'}
+                    </option>
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
@@ -213,17 +209,20 @@ export default function RegisterPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
-                    Course / Programme
+                    Academic Programme
                   </label>
                   <select
-                    value={form.programmeId}
-                    onChange={(e) => setForm({ ...form, programmeId: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
+                    disabled={!selection.departmentId}
+                    value={selection.programmeId}
+                    onChange={(e) => setProgrammeId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
                   >
-                    <option value="">Select Programme</option>
+                    <option value="">
+                      {selection.departmentId ? 'Select Programme' : 'Select department first'}
+                    </option>
                     {programmes.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name}
+                        {p.name} ({p.degreeType})
                       </option>
                     ))}
                   </select>
@@ -231,19 +230,55 @@ export default function RegisterPage() {
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Current Semester</label>
-              <select
-                value={form.currentSemester}
-                onChange={(e) => setForm({ ...form, currentSemester: Number(e.target.value) })}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
-              >
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((s) => (
-                  <option key={s} value={s}>
-                    Semester {s}
-                  </option>
-                ))}
-              </select>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {!customCollege && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Course</label>
+                  <select
+                    disabled={!selection.programmeId}
+                    value={selection.courseId}
+                    onChange={(e) => setCourseId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+                  >
+                    <option value="">
+                      {selection.programmeId ? 'Select Course (Optional)' : 'Select programme first'}
+                    </option>
+                    {courses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.code ? `(${c.code})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Current Semester
+                </label>
+                {semesters.length > 0 && !customCollege ? (
+                  <select
+                    value={selection.currentSemester}
+                    onChange={(e) => setCurrentSemester(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
+                  >
+                    {semesters.map((s) => (
+                      <option key={s.id} value={s.number}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="number"
+                    min={1}
+                    max={16}
+                    value={selection.currentSemester}
+                    onChange={(e) => setCurrentSemester(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
+                  />
+                )}
+              </div>
             </div>
 
             <button

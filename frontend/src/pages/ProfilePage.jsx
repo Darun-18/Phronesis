@@ -3,39 +3,48 @@ import AppLayout from '../layouts/AppLayout';
 import { apiClient, getErrorMessage } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useAcademicCascade } from '../hooks/useAcademicCascade';
 
 export default function ProfilePage() {
   const { user, refreshUser } = useAuth();
   const { addToast } = useToast();
 
-  const [colleges, setColleges] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [programmes, setProgrammes] = useState([]);
+  const {
+    colleges,
+    departments,
+    programmes,
+    courses,
+    semesters,
+    selection,
+    hydrate,
+    setCollegeId,
+    setDepartmentId,
+    setProgrammeId,
+    setCourseId,
+    setCurrentSemester,
+  } = useAcademicCascade();
+
   const [form, setForm] = useState({
     name: user?.name || '',
     bio: user?.bio || '',
-    collegeId: user?.membership?.collegeId ? String(user.membership.collegeId) : '',
-    departmentId: user?.membership?.departmentId ? String(user.membership.departmentId) : '',
-    programmeId: user?.membership?.programmeId ? String(user.membership.programmeId) : '',
-    currentSemester: user?.membership?.currentSemester || 1,
     collegeEmail: user?.membership?.collegeEmail || '',
   });
 
   useEffect(() => {
-    apiClient.get('/colleges').then((r) => setColleges(r.data.data.colleges || [])).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!form.collegeId) return;
-    apiClient
-      .get(`/departments?collegeId=${form.collegeId}`)
-      .then((r) => setDepartments(r.data.data.departments || []))
-      .catch(() => {});
-    apiClient
-      .get(`/programmes?collegeId=${form.collegeId}`)
-      .then((r) => setProgrammes(r.data.data.programmes || []))
-      .catch(() => {});
-  }, [form.collegeId]);
+    if (!user) return;
+    setForm({
+      name: user.name || '',
+      bio: user.bio || '',
+      collegeEmail: user.membership?.collegeEmail || '',
+    });
+    hydrate({
+      collegeId: user.membership?.collegeId,
+      departmentId: user.membership?.departmentId,
+      programmeId: user.membership?.programmeId,
+      courseId: user.membership?.courseId,
+      currentSemester: user.membership?.currentSemester || 1,
+    });
+  }, [user, hydrate]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -43,10 +52,11 @@ export default function ProfilePage() {
       await apiClient.patch('/users/profile', {
         name: form.name,
         bio: form.bio || null,
-        collegeId: form.collegeId ? Number(form.collegeId) : null,
-        departmentId: form.departmentId ? Number(form.departmentId) : null,
-        programmeId: form.programmeId ? Number(form.programmeId) : null,
-        currentSemester: Number(form.currentSemester),
+        collegeId: selection.collegeId ? Number(selection.collegeId) : null,
+        departmentId: selection.departmentId ? Number(selection.departmentId) : null,
+        programmeId: selection.programmeId ? Number(selection.programmeId) : null,
+        courseId: selection.courseId ? Number(selection.courseId) : null,
+        currentSemester: Number(selection.currentSemester || 1),
         collegeEmail: form.collegeEmail || null,
       });
       await refreshUser();
@@ -62,8 +72,8 @@ export default function ProfilePage() {
         <div>
           <h1 className="text-2xl font-bold text-navy-950">Academic Profile</h1>
           <p className="text-sm text-slate-600">
-            Keep your college, department, programme, and semester accurate for syllabus-matched
-            resources.
+            Keep your institution, department, programme, course, and semester accurate for
+            syllabus-matched resources.
           </p>
         </div>
 
@@ -103,16 +113,18 @@ export default function ProfilePage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700">College</label>
+              <label className="block text-xs font-semibold text-slate-700">
+                University / College
+              </label>
               <select
-                value={form.collegeId}
-                onChange={(e) => setForm({ ...form, collegeId: e.target.value })}
+                value={selection.collegeId}
+                onChange={(e) => setCollegeId(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
               >
-                <option value="">Select College</option>
+                <option value="">Select Institution</option>
                 {colleges.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {c.name} ({c.institutionType || 'COLLEGE'})
                   </option>
                 ))}
               </select>
@@ -120,11 +132,14 @@ export default function ProfilePage() {
             <div>
               <label className="block text-xs font-semibold text-slate-700">Department</label>
               <select
-                value={form.departmentId}
-                onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                disabled={!selection.collegeId}
+                value={selection.departmentId}
+                onChange={(e) => setDepartmentId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-slate-400"
               >
-                <option value="">Select Department</option>
+                <option value="">
+                  {selection.collegeId ? 'Select Department' : 'Select institution first'}
+                </option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -134,20 +149,41 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700">
-                Course / Programme
+                Academic Programme
               </label>
               <select
-                value={form.programmeId}
-                onChange={(e) => setForm({ ...form, programmeId: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                disabled={!selection.departmentId}
+                value={selection.programmeId}
+                onChange={(e) => setProgrammeId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-slate-400"
               >
-                <option value="">Select Programme</option>
+                <option value="">
+                  {selection.departmentId ? 'Select Programme' : 'Select department first'}
+                </option>
                 {programmes.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {p.name} ({p.degreeType})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Course</label>
+              <select
+                disabled={!selection.programmeId}
+                value={selection.courseId}
+                onChange={(e) => setCourseId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-slate-400"
+              >
+                <option value="">
+                  {selection.programmeId ? 'Select Course' : 'Select programme first'}
+                </option>
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
                   </option>
                 ))}
               </select>
@@ -156,17 +192,28 @@ export default function ProfilePage() {
               <label className="block text-xs font-semibold text-slate-700">
                 Current Semester
               </label>
-              <select
-                value={form.currentSemester}
-                onChange={(e) => setForm({ ...form, currentSemester: Number(e.target.value) })}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-              >
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((s) => (
-                  <option key={s} value={s}>
-                    Semester {s}
-                  </option>
-                ))}
-              </select>
+              {semesters.length > 0 ? (
+                <select
+                  value={selection.currentSemester}
+                  onChange={(e) => setCurrentSemester(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
+                  {semesters.map((s) => (
+                    <option key={s.id} value={s.number}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={selection.currentSemester}
+                  onChange={(e) => setCurrentSemester(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                />
+              )}
             </div>
           </div>
 

@@ -3,8 +3,24 @@ import { asyncHandler } from '../utils/errors.js';
 
 export const listColleges = asyncHandler(async (req, res) => {
   const q = req.query.q?.trim();
+  const institutionType = req.query.institutionType?.trim();
   const colleges = await prisma.college.findMany({
-    where: q ? { name: { contains: q } } : undefined,
+    where: {
+      isActive: true,
+      ...(institutionType ? { institutionType } : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q } },
+              { shortCode: { contains: q } },
+              { location: { contains: q } },
+            ],
+          }
+        : {}),
+    },
+    include: {
+      parentUniversity: { select: { id: true, name: true, shortCode: true } },
+    },
     orderBy: { name: 'asc' },
   });
   res.json({ success: true, data: { colleges } });
@@ -13,7 +29,11 @@ export const listColleges = asyncHandler(async (req, res) => {
 export const listDepartments = asyncHandler(async (req, res) => {
   const collegeId = req.query.collegeId ? Number.parseInt(req.query.collegeId, 10) : undefined;
   const departments = await prisma.department.findMany({
-    where: collegeId ? { collegeId } : undefined,
+    where: {
+      isActive: true,
+      college: { isActive: true },
+      ...(collegeId ? { collegeId } : {}),
+    },
     orderBy: { name: 'asc' },
   });
   res.json({ success: true, data: { departments } });
@@ -26,6 +46,9 @@ export const listProgrammes = asyncHandler(async (req, res) => {
     : undefined;
   const programmes = await prisma.academicProgramme.findMany({
     where: {
+      isActive: true,
+      college: { isActive: true },
+      department: { isActive: true },
       ...(collegeId ? { collegeId } : {}),
       ...(departmentId ? { departmentId } : {}),
     },
@@ -44,6 +67,9 @@ export const listCourses = asyncHandler(async (req, res) => {
 
   const courses = await prisma.course.findMany({
     where: {
+      isActive: true,
+      department: { isActive: true },
+      programme: { isActive: true, college: { isActive: true } },
       ...(departmentId ? { departmentId } : {}),
       ...(programmeId ? { programmeId } : {}),
     },
@@ -58,10 +84,32 @@ export const listSemesters = asyncHandler(async (req, res) => {
     ? Number.parseInt(req.query.programmeId, 10)
     : undefined;
   const semesters = await prisma.semester.findMany({
-    where: programmeId ? { programmeId } : undefined,
+    where: {
+      isActive: true,
+      programme: { isActive: true, college: { isActive: true } },
+      ...(programmeId ? { programmeId } : {}),
+    },
     orderBy: { number: 'asc' },
   });
   res.json({ success: true, data: { semesters } });
+});
+
+export const listSyllabusVersions = asyncHandler(async (req, res) => {
+  const collegeId = req.query.collegeId ? Number.parseInt(req.query.collegeId, 10) : undefined;
+  const programmeId = req.query.programmeId
+    ? Number.parseInt(req.query.programmeId, 10)
+    : undefined;
+  const syllabusVersions = await prisma.syllabusVersion.findMany({
+    where: {
+      isActive: true,
+      college: { isActive: true },
+      programme: { isActive: true },
+      ...(collegeId ? { collegeId } : {}),
+      ...(programmeId ? { programmeId } : {}),
+    },
+    orderBy: [{ effectiveYear: 'desc' }, { title: 'asc' }],
+  });
+  res.json({ success: true, data: { syllabusVersions } });
 });
 
 export const listSubjects = asyncHandler(async (req, res) => {
@@ -71,9 +119,18 @@ export const listSubjects = asyncHandler(async (req, res) => {
 
   const subjects = await prisma.subject.findMany({
     where: {
+      isActive: true,
+      semester: { isActive: true },
+      course: {
+        isActive: true,
+        programme: {
+          isActive: true,
+          college: { isActive: true },
+          ...(collegeId ? { collegeId } : {}),
+        },
+      },
       ...(courseId ? { courseId } : {}),
       ...(semesterId ? { semesterId } : {}),
-      ...(collegeId ? { course: { programme: { collegeId } } } : {}),
     },
     include: {
       semester: true,
@@ -87,7 +144,11 @@ export const listSubjects = asyncHandler(async (req, res) => {
 export const listSubjectUnits = asyncHandler(async (req, res) => {
   const subjectId = Number.parseInt(req.params.id, 10);
   const units = await prisma.subjectUnit.findMany({
-    where: { subjectId },
+    where: {
+      subjectId,
+      isActive: true,
+      subject: { isActive: true },
+    },
     orderBy: { unitNumber: 'asc' },
   });
   res.json({ success: true, data: { units } });

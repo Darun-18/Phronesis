@@ -79,6 +79,7 @@ export const authenticateOptional = async (req, _res, next) => {
             college: true,
             department: true,
             programme: true,
+            course: true,
           },
           take: 1,
         },

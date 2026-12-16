@@ -1,7 +1,7 @@
 # Development Status – Smart College Notebook
 
 **Last Updated:** 2026-12-16
-**Current State:** Phase 1 Verified (MySQL Seeded + Live 13-Step E2E Passing) — Proceeding to Phase 2
+**Current State:** Phase 2 Complete & Tested (University & Academic Management) — Ready for Phase 3 (Authentication Hardening)
 
 ## Completed Handover & Continuation Phases
 
@@ -10,6 +10,13 @@
   - Created SQL backup prior to seeding.
   - Added `prisma.seed` config in `backend/package.json` and executed `npx prisma db seed` (seeded 2 colleges, 3 departments, 3 programmes, 3 courses, 24 semesters, 3 syllabus versions, 5 subjects, 23 units, 3 plans, 5 platform settings).
   - Verified live: `tests/e2e-scenario.js` (13/13 steps passed), `backend` unit tests (9/9 passed), `ai-service` unit tests (5/5 passed), `frontend` production build (`vite build` succeeded).
+
+- **Phase 2 (University & Academic Management — Complete & Verified 2026-12-16):**
+  - Applied additive Prisma migration `20261216135718_phase2_academic_management` (`institutionType`, `parentUniversityId`, `isActive` across all 8 academic entities, `courseId` on `CollegeMembership`).
+  - Implemented full backend CRUD, activate/deactivate, search, filtering, and pagination for Colleges/Universities, Departments, Academic Programmes, Courses, Semesters, Syllabus Versions, Subjects, and Subject Units (`backend/controllers/academicAdminController.js`, `backend/validators/academicValidators.js`).
+  - Enforced server-side `SUPER_ADMIN` global permissions and `COLLEGE_ADMIN` institution-scoped permissions, plus active-only validation in registration and profile updates (`backend/services/academicValidationService.js`).
+  - Built full 8-tab Academic Structure Management UI in `frontend/src/components/AcademicManagementPanel.jsx` / `AdminDashboardPage.jsx` and cascading `College -> Department -> Programme -> Course & Semester` dropdowns via `frontend/src/hooks/useAcademicCascade.js` in `RegisterPage.jsx` and `ProfilePage.jsx`.
+  - Verified live: `tests/phase2-academic-live.js` (all 8 Phase 2 tests passed), `npm test` (12/12 unit tests passed), `tests/e2e-scenario.js` (13/13 passed), `ai-service` tests (5/5 passed), `frontend` production build succeeded.
 
 ## Historical 9-Phase Implementation Summary
 

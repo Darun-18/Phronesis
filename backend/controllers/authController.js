@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { generateRandomToken, hashToken } from '../utils/crypto.js';
 import { sendEmail } from '../services/emailService.js';
+import { validateAcademicSelection } from '../services/academicValidationService.js';
 import {
   clearAuthCookie,
   setAuthCookie,
@@ -33,6 +34,7 @@ export const register = asyncHandler(async (req, res) => {
     collegeName,
     departmentId,
     programmeId,
+    courseId,
     currentSemester,
   } = req.body;
 
@@ -42,21 +44,37 @@ export const register = asyncHandler(async (req, res) => {
     throw new AppError('An account with this email already exists', 409, 'EMAIL_EXISTS');
   }
 
-  const passwordHash = await bcrypt.hash(password, 12);
+  // Enforce active institutions and valid academic hierarchy before writing
+  let { resolvedCollegeId } = await validateAcademicSelection({
+    collegeId,
+    departmentId,
+    programmeId,
+    courseId,
+  });
 
-  // Resolve or create college if student typed a custom college name not yet seeded
-  let resolvedCollegeId = collegeId || null;
   if (!resolvedCollegeId && collegeName) {
-    const college = await prisma.college.upsert({
-      where: { name: collegeName.trim() },
-      update: {},
-      create: {
-        name: collegeName.trim(),
-        verificationStatus: 'PENDING',
-      },
-    });
+    const trimmedName = collegeName.trim();
+    const existingCollege = await prisma.college.findUnique({ where: { name: trimmedName } });
+    if (existingCollege && !existingCollege.isActive) {
+      throw new AppError(
+        'Selected institution is currently inactive and cannot be chosen',
+        400,
+        'INACTIVE_INSTITUTION'
+      );
+    }
+    const college =
+      existingCollege ||
+      (await prisma.college.create({
+        data: {
+          name: trimmedName,
+          verificationStatus: 'PENDING',
+          isActive: true,
+        },
+      }));
     resolvedCollegeId = college.id;
   }
+
+  const passwordHash = await bcrypt.hash(password, 12);
 
   const freePlan = await prisma.plan.findUnique({ where: { slug: 'free' } });
 
@@ -79,6 +97,7 @@ export const register = asyncHandler(async (req, res) => {
           collegeId: resolvedCollegeId,
           departmentId: departmentId || null,
           programmeId: programmeId || null,
+          courseId: courseId || null,
           currentSemester: currentSemester || 1,
           isPrimary: true,
         },
@@ -127,7 +146,7 @@ export const register = asyncHandler(async (req, res) => {
     include: {
       memberships: {
         where: { isPrimary: true },
-        include: { college: true, department: true, programme: true },
+        include: { college: true, department: true, programme: true, course: true },
         take: 1,
       },
     },
@@ -154,7 +173,7 @@ export const login = asyncHandler(async (req, res) => {
     include: {
       memberships: {
         where: { isPrimary: true },
-        include: { college: true, department: true, programme: true },
+        include: { college: true, department: true, programme: true, course: true },
         take: 1,
       },
     },

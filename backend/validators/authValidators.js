@@ -15,7 +15,8 @@ export const registerSchema = z
     departmentName: z.string().trim().min(2).max(160).optional().nullable(),
     programmeId: z.coerce.number().int().positive().optional().nullable(),
     programmeName: z.string().trim().min(2).max(160).optional().nullable(),
-    currentSemester: z.coerce.number().int().min(1).max(12).default(1),
+    courseId: z.coerce.number().int().positive().optional().nullable(),
+    currentSemester: z.coerce.number().int().min(1).max(16).default(1),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'Passwords do not match',
@@ -59,6 +60,7 @@ export const updateProfileSchema = z.object({
   collegeId: z.coerce.number().int().positive().optional().nullable(),
   departmentId: z.coerce.number().int().positive().optional().nullable(),
   programmeId: z.coerce.number().int().positive().optional().nullable(),
-  currentSemester: z.coerce.number().int().min(1).max(12).optional(),
+  courseId: z.coerce.number().int().positive().optional().nullable(),
+  currentSemester: z.coerce.number().int().min(1).max(16).optional(),
   collegeEmail: z.string().trim().email().max(191).optional().nullable(),
 });

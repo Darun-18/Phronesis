@@ -171,17 +171,24 @@ model College {
   id                 Int                  @id @default(autoincrement())
   name               String               @unique @db.VarChar(200)
   shortCode          String?              @map("short_code") @db.VarChar(32)
+  institutionType    String               @default("COLLEGE") @map("institution_type") @db.VarChar(32)
+  parentUniversityId Int?                 @map("parent_university_id")
   location           String?              @db.VarChar(200)
   website            String?              @db.VarChar(255)
   verificationStatus VerificationStatus   @default(VERIFIED) @map("verification_status")
+  isActive           Boolean              @default(true) @map("is_active")
   createdAt          DateTime             @default(now()) @map("created_at")
 
+  parentUniversity   College?             @relation("UniversityColleges", fields: [parentUniversityId], references: [id], onDelete: SetNull)
+  affiliatedColleges College[]            @relation("UniversityColleges")
   departments        Department[]
   programmes         AcademicProgramme[]
   memberships        CollegeMembership[]
   syllabusVersions   SyllabusVersion[]
   resources          Resource[]
 
+  @@index([isActive])
+  @@index([parentUniversityId])
   @@map("colleges")
 }
 
@@ -190,6 +197,7 @@ model Department {
   collegeId  Int                 @map("college_id")
   name       String              @db.VarChar(160)
   code       String?             @db.VarChar(32)
+  isActive   Boolean             @default(true) @map("is_active")
   createdAt  DateTime            @default(now()) @map("created_at")
 
   college     College             @relation(fields: [collegeId], references: [id], onDelete: Cascade)
@@ -209,6 +217,7 @@ model AcademicProgramme {
   name          String              @db.VarChar(160)
   degreeType    String              @map("degree_type") @db.VarChar(64)
   durationYears Int                 @default(4) @map("duration_years")
+  isActive      Boolean             @default(true) @map("is_active")
   createdAt     DateTime            @default(now()) @map("created_at")
 
   college          College             @relation(fields: [collegeId], references: [id], onDelete: Cascade)
@@ -230,11 +239,13 @@ model Course {
   programmeId  Int       @map("programme_id")
   name         String    @db.VarChar(160)
   code         String?   @db.VarChar(32)
+  isActive     Boolean   @default(true) @map("is_active")
   createdAt    DateTime  @default(now()) @map("created_at")
 
-  department Department        @relation(fields: [departmentId], references: [id], onDelete: Cascade)
-  programme  AcademicProgramme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
-  subjects   Subject[]
+  department  Department          @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  programme   AcademicProgramme   @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  subjects    Subject[]
+  memberships CollegeMembership[]
 
   @@unique([programmeId, name])
   @@index([departmentId])
@@ -247,6 +258,7 @@ model CollegeMembership {
   collegeId          Int                @map("college_id")
   departmentId       Int?               @map("department_id")
   programmeId        Int?               @map("programme_id")
+  courseId           Int?               @map("course_id")
   currentSemester    Int                @default(1) @map("current_semester")
   collegeEmail       String?            @map("college_email") @db.VarChar(191)
   verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
@@ -258,6 +270,7 @@ model CollegeMembership {
   college    College            @relation(fields: [collegeId], references: [id], onDelete: Cascade)
   department Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   programme  AcademicProgramme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  course     Course?            @relation(fields: [courseId], references: [id], onDelete: SetNull)
 
   @@unique([userId, collegeId])
   @@index([collegeId])
@@ -269,6 +282,7 @@ model Semester {
   programmeId Int               @map("programme_id")
   number      Int
   label       String            @db.VarChar(64)
+  isActive    Boolean           @default(true) @map("is_active")
 
   programme AcademicProgramme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
   subjects  Subject[]
@@ -283,6 +297,7 @@ model SyllabusVersion {
   programmeId   Int               @map("programme_id")
   effectiveYear Int               @map("effective_year")
   title         String            @db.VarChar(120)
+  isActive      Boolean           @default(true) @map("is_active")
 
   college   College           @relation(fields: [collegeId], references: [id], onDelete: Cascade)
   programme AcademicProgramme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
@@ -299,6 +314,7 @@ model Subject {
   syllabusVersionId Int?             @map("syllabus_version_id")
   name              String           @db.VarChar(160)
   code              String?          @db.VarChar(32)
+  isActive          Boolean          @default(true) @map("is_active")
 
   course          Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
   semester        Semester         @relation(fields: [semesterId], references: [id], onDelete: Cascade)
@@ -316,6 +332,7 @@ model SubjectUnit {
   unitNumber  Int        @map("unit_number")
   title       String     @db.VarChar(200)
   description String?    @db.Text
+  isActive    Boolean    @default(true) @map("is_active")
 
   subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   resources Resource[]

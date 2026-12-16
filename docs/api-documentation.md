@@ -26,13 +26,14 @@ Base URL (Development): `http://localhost:5000/api`
 - `PATCH /api/users/notifications/:id/read`
 
 ## Academic Structures (`/api`)
-- `GET /api/colleges`
-- `GET /api/departments`
-- `GET /api/programmes`
-- `GET /api/courses`
-- `GET /api/semesters`
-- `GET /api/subjects`
-- `GET /api/subjects/:id/units`
+- `GET /api/colleges` (active institutions only; supports `q`, `institutionType`)
+- `GET /api/departments` (active only; supports `collegeId`)
+- `GET /api/programmes` (active only; supports `collegeId`, `departmentId`)
+- `GET /api/courses` (active only; supports `departmentId`, `programmeId`)
+- `GET /api/semesters` (active only; supports `programmeId`)
+- `GET /api/syllabus-versions` (active only; supports `collegeId`, `programmeId`)
+- `GET /api/subjects` (active only; supports `collegeId`, `courseId`, `semesterId`)
+- `GET /api/subjects/:id/units` (active only)
 
 ## Folders (`/api/folders`)
 - `POST /api/folders`
@@ -63,7 +64,8 @@ Base URL (Development): `http://localhost:5000/api`
 - `POST /api/resources/:id/rate`
 - `POST /api/resources/:id/report`
 - `GET /api/moderation/reports`, `PATCH /api/moderation/reports/:id`, `PATCH /api/moderation/resources/:id/status`
-- `GET /api/admin/stats`, `GET/PATCH /api/admin/users`, `POST /api/admin/colleges|departments|subjects|units|plans`, `GET/PATCH /api/admin/settings`
+- `GET /api/admin/stats`, `GET/PATCH /api/admin/users`, `POST /api/admin/plans`, `GET/PATCH /api/admin/settings`
+- Academic CRUD (`GET/POST /api/admin/<entity>`, `PATCH /api/admin/<entity>/:id`, `PATCH /api/admin/<entity>/:id/status`) for: `colleges` (`SUPER_ADMIN` write), `departments`, `programmes`, `courses`, `semesters`, `syllabus-versions`, `subjects`, `units` (`SUPER_ADMIN` global or `COLLEGE_ADMIN` institution-scoped)
 
 ## AI Assistant (`/api/ai`)
 - `POST /api/ai/ask` (1 credit)

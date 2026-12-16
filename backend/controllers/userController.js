@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma.js';
 import { asyncHandler, AppError } from '../utils/errors.js';
 import { clearAuthCookie } from '../middleware/authMiddleware.js';
+import { validateAcademicSelection } from '../services/academicValidationService.js';
 
 export const getUserProfile = asyncHandler(async (req, res) => {
   const user = await prisma.user.findUnique({
@@ -17,7 +18,7 @@ export const getUserProfile = asyncHandler(async (req, res) => {
       bio: true,
       createdAt: true,
       memberships: {
-        include: { college: true, department: true, programme: true },
+        include: { college: true, department: true, programme: true, course: true },
       },
     },
   });
@@ -25,8 +26,17 @@ export const getUserProfile = asyncHandler(async (req, res) => {
 });
 
 export const updateProfile = asyncHandler(async (req, res) => {
-  const { name, bio, collegeId, departmentId, programmeId, currentSemester, collegeEmail } =
+  const { name, bio, collegeId, departmentId, programmeId, courseId, currentSemester, collegeEmail } =
     req.body;
+
+  const { resolvedCollegeId } = await validateAcademicSelection({
+    collegeId,
+    departmentId,
+    programmeId,
+    courseId,
+  });
+
+  const targetCollegeId = collegeId ?? resolvedCollegeId;
 
   const updated = await prisma.$transaction(async (tx) => {
     const user = await tx.user.update({
@@ -37,27 +47,39 @@ export const updateProfile = asyncHandler(async (req, res) => {
       },
     });
 
-    if (collegeId) {
+    if (targetCollegeId) {
+      await tx.collegeMembership.updateMany({
+        where: { userId: req.user.id, collegeId: { not: targetCollegeId }, isPrimary: true },
+        data: { isPrimary: false },
+      });
       await tx.collegeMembership.upsert({
-        where: { userId_collegeId: { userId: req.user.id, collegeId } },
+        where: { userId_collegeId: { userId: req.user.id, collegeId: targetCollegeId } },
         update: {
-          departmentId: departmentId ?? undefined,
-          programmeId: programmeId ?? undefined,
+          departmentId: departmentId === undefined ? undefined : departmentId || null,
+          programmeId: programmeId === undefined ? undefined : programmeId || null,
+          courseId: courseId === undefined ? undefined : courseId || null,
           currentSemester: currentSemester ?? undefined,
-          collegeEmail: collegeEmail ?? undefined,
+          collegeEmail: collegeEmail === undefined ? undefined : collegeEmail || null,
           isPrimary: true,
         },
         create: {
           userId: req.user.id,
-          collegeId,
+          collegeId: targetCollegeId,
           departmentId: departmentId || null,
           programmeId: programmeId || null,
+          courseId: courseId || null,
           currentSemester: currentSemester || 1,
           collegeEmail: collegeEmail || null,
           isPrimary: true,
         },
       });
-    } else if (currentSemester !== undefined || departmentId !== undefined || programmeId !== undefined) {
+    } else if (
+      currentSemester !== undefined ||
+      departmentId !== undefined ||
+      programmeId !== undefined ||
+      courseId !== undefined ||
+      collegeEmail !== undefined
+    ) {
       const primary = await tx.collegeMembership.findFirst({
         where: { userId: req.user.id, isPrimary: true },
       });
@@ -66,9 +88,10 @@ export const updateProfile = asyncHandler(async (req, res) => {
           where: { id: primary.id },
           data: {
             ...(currentSemester !== undefined ? { currentSemester } : {}),
-            ...(departmentId !== undefined ? { departmentId } : {}),
-            ...(programmeId !== undefined ? { programmeId } : {}),
-            ...(collegeEmail !== undefined ? { collegeEmail } : {}),
+            ...(departmentId !== undefined ? { departmentId: departmentId || null } : {}),
+            ...(programmeId !== undefined ? { programmeId: programmeId || null } : {}),
+            ...(courseId !== undefined ? { courseId: courseId || null } : {}),
+            ...(collegeEmail !== undefined ? { collegeEmail: collegeEmail || null } : {}),
           },
         });
       }
