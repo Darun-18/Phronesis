@@ -1,41 +1,44 @@
-import nodemailer from 'nodemailer';
+
+import { Resend } from 'resend';
 import { env } from '../config/env.js';
 
-let transporter = null;
+let resendClient = null;
 
-const getTransporter = () => {
-  if (transporter) return transporter;
-  if (!env.smtpHost || !env.smtpUser || !env.smtpPass) {
-    return null;
+const getResendClient = () => {
+  if (!env.resendApiKey) {
+    throw new Error('RESEND_API_KEY is missing from backend/.env');
   }
-  transporter = nodemailer.createTransport({
-    host: env.smtpHost,
-    port: env.smtpPort,
-    secure: env.smtpPort === 465,
-    auth: {
-      user: env.smtpUser,
-      pass: env.smtpPass,
-    },
-  });
-  return transporter;
+
+  if (!resendClient) {
+    resendClient = new Resend(env.resendApiKey);
+  }
+
+  return resendClient;
 };
 
 export const sendEmail = async ({ to, subject, html, text }) => {
-  const mailer = getTransporter();
-  if (!mailer) {
-    if (env.nodeEnv !== 'production') {
-      console.log(`[DEV EMAIL] To: ${to} | Subject: ${subject}\n${text || html}`);
-      return { delivered: false, devLogged: true };
-    }
-    throw new Error('SMTP credentials are not configured in production');
+  const resend = getResendClient();
+
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: Array.isArray(to) ? to : [to],
+    subject,
+    html,
+    text,
+  });
+
+  if (error) {
+    console.error('Resend email error:', error);
+    throw new Error(error.message || 'Email delivery failed');
   }
 
-  await mailer.sendMail({
-    from: env.emailFrom,
+  console.log('Email accepted by Resend:', {
     to,
-    subject,
-    text,
-    html,
+    messageId: data?.id,
   });
-  return { delivered: true };
+
+  return {
+    delivered: true,
+    messageId: data?.id,
+  };
 };

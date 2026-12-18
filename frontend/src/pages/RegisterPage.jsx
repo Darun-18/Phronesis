@@ -1,3 +1,4 @@
+
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import PublicLayout from '../layouts/PublicLayout';
@@ -40,11 +41,13 @@ export default function RegisterPage() {
   const handleToggleCustomCollege = () => {
     setCustomCollege((prev) => {
       const next = !prev;
+
       if (next) {
         setCollegeId('');
       } else {
         setForm((f) => ({ ...f, collegeName: '' }));
       }
+
       return next;
     });
   };
@@ -52,26 +55,47 @@ export default function RegisterPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (form.password !== form.confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+
     setSubmitting(true);
+
     try {
       const payload = {
-        name: form.name,
-        email: form.email,
+        name: form.name.trim(),
+        email: form.email.trim(),
         password: form.password,
         confirmPassword: form.confirmPassword,
         currentSemester: Number(selection.currentSemester || 1),
+
         ...(customCollege
-          ? { collegeName: form.collegeName }
+          ? { collegeName: form.collegeName.trim() }
           : {
-              collegeId: selection.collegeId ? Number(selection.collegeId) : undefined,
-              departmentId: selection.departmentId ? Number(selection.departmentId) : undefined,
-              programmeId: selection.programmeId ? Number(selection.programmeId) : undefined,
-              courseId: selection.courseId ? Number(selection.courseId) : undefined,
+              collegeId: selection.collegeId
+                ? Number(selection.collegeId)
+                : undefined,
+              departmentId: selection.departmentId
+                ? Number(selection.departmentId)
+                : undefined,
+              programmeId: selection.programmeId
+                ? Number(selection.programmeId)
+                : undefined,
+              courseId: selection.courseId
+                ? Number(selection.courseId)
+                : undefined,
             }),
       };
+
       await register(payload);
-      addToast('Account created! Welcome to Smart College Notebook.');
-      navigate('/dashboard');
+
+      addToast(
+        'Registration successful! Please verify your email before logging in.'
+      );
+
+      navigate('/login');
     } catch (err) {
       setError(getErrorMessage(err, 'Registration failed'));
     } finally {
@@ -83,7 +107,11 @@ export default function RegisterPage() {
     <PublicLayout>
       <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-          <h1 className="text-2xl font-bold text-navy-950">Create Student Account</h1>
+
+          <h1 className="text-2xl font-bold text-navy-950">
+            Create Student Account
+          </h1>
+
           <p className="mt-1 text-sm text-slate-600">
             Use any verified email address. Select your college or enter a new institution name.
           </p>
@@ -95,70 +123,100 @@ export default function RegisterPage() {
           )}
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+
+            {/* Name and Email */}
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Full Name</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Full Name
+                </label>
+
                 <input
                   required
                   type="text"
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, name: e.target.value })
+                  }
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
                   placeholder="Aarav Kumar"
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Email Address</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Email Address
+                </label>
+
                 <input
                   required
                   type="email"
                   value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, email: e.target.value })
+                  }
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
                   placeholder="student@gmail.com"
                 />
               </div>
             </div>
 
+            {/* Passwords */}
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Password</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Password
+                </label>
+
                 <input
                   required
                   minLength={8}
+                  maxLength={128}
                   type="password"
                   value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, password: e.target.value })
+                  }
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
                   placeholder="Minimum 8 characters"
                 />
               </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
                   Confirm Password
                 </label>
+
                 <input
                   required
                   minLength={8}
+                  maxLength={128}
                   type="password"
                   value={form.confirmPassword}
-                  onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, confirmPassword: e.target.value })
+                  }
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
+                  placeholder="Re-enter password"
                 />
               </div>
             </div>
 
+            {/* College */}
             <div className="border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-semibold text-slate-700">
                   University / College
                 </label>
+
                 <button
                   type="button"
                   onClick={handleToggleCustomCollege}
                   className="text-xs font-semibold text-navy-700 hover:underline"
                 >
-                  {customCollege ? 'Choose from listed institutions' : 'My institution is not listed'}
+                  {customCollege
+                    ? 'Choose from listed institutions'
+                    : 'My institution is not listed'}
                 </button>
               </div>
 
@@ -167,7 +225,9 @@ export default function RegisterPage() {
                   type="text"
                   required
                   value={form.collegeName}
-                  onChange={(e) => setForm({ ...form, collegeName: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, collegeName: e.target.value })
+                  }
                   placeholder="Enter your institution full name"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
                 />
@@ -177,7 +237,10 @@ export default function RegisterPage() {
                   onChange={(e) => setCollegeId(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
                 >
-                  <option value="">Select Institution (Optional)</option>
+                  <option value="">
+                    Select Institution (Optional)
+                  </option>
+
                   {colleges.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.institutionType || 'COLLEGE'})
@@ -187,10 +250,14 @@ export default function RegisterPage() {
               )}
             </div>
 
+            {/* Department and Programme */}
             {!customCollege && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Department</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Department
+                  </label>
+
                   <select
                     disabled={!selection.collegeId}
                     value={selection.departmentId}
@@ -198,8 +265,11 @@ export default function RegisterPage() {
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
                   >
                     <option value="">
-                      {selection.collegeId ? 'Select Department' : 'Select institution first'}
+                      {selection.collegeId
+                        ? 'Select Department'
+                        : 'Select institution first'}
                     </option>
+
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
@@ -207,10 +277,12 @@ export default function RegisterPage() {
                     ))}
                   </select>
                 </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Academic Programme
                   </label>
+
                   <select
                     disabled={!selection.departmentId}
                     value={selection.programmeId}
@@ -218,8 +290,11 @@ export default function RegisterPage() {
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
                   >
                     <option value="">
-                      {selection.departmentId ? 'Select Programme' : 'Select department first'}
+                      {selection.departmentId
+                        ? 'Select Programme'
+                        : 'Select department first'}
                     </option>
+
                     {programmes.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({p.degreeType})
@@ -230,10 +305,14 @@ export default function RegisterPage() {
               </div>
             )}
 
+            {/* Course and Semester */}
             <div className="grid gap-4 sm:grid-cols-2">
               {!customCollege && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Course</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Course
+                  </label>
+
                   <select
                     disabled={!selection.programmeId}
                     value={selection.courseId}
@@ -241,8 +320,11 @@ export default function RegisterPage() {
                     className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
                   >
                     <option value="">
-                      {selection.programmeId ? 'Select Course (Optional)' : 'Select programme first'}
+                      {selection.programmeId
+                        ? 'Select Course (Optional)'
+                        : 'Select programme first'}
                     </option>
+
                     {courses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} {c.code ? `(${c.code})` : ''}
@@ -256,6 +338,7 @@ export default function RegisterPage() {
                 <label className="block text-xs font-semibold text-slate-700">
                   Current Semester
                 </label>
+
                 {semesters.length > 0 && !customCollege ? (
                   <select
                     value={selection.currentSemester}
@@ -281,6 +364,7 @@ export default function RegisterPage() {
               </div>
             </div>
 
+            {/* Submit */}
             <button
               type="submit"
               disabled={submitting}
@@ -292,10 +376,14 @@ export default function RegisterPage() {
 
           <p className="mt-6 text-center text-sm text-slate-600">
             Already have an account?{' '}
-            <Link to="/login" className="font-semibold text-navy-800 hover:underline">
+            <Link
+              to="/login"
+              className="font-semibold text-navy-800 hover:underline"
+            >
               Sign in
             </Link>
           </p>
+
         </div>
       </div>
     </PublicLayout>

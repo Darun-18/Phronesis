@@ -1,9 +1,14 @@
+
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+
 import ProtectedRoute from './components/ProtectedRoute';
+
 import LandingPage from './pages/LandingPage';
 import RegisterPage from './pages/RegisterPage';
 import LoginPage from './pages/LoginPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
+
+
 import DashboardPage from './pages/DashboardPage';
 import MyNotebookPage from './pages/MyNotebookPage';
 import MyFoldersPage from './pages/MyFoldersPage';
@@ -26,13 +31,18 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Public pages */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ForgotPasswordPage />} />
-        <Route path="/verify-email" element={<ForgotPasswordPage />} />
 
+        {/* Authentication pages */}
+{/* Authentication pages */}
+<Route path="/forgot-password" element={<ForgotPasswordPage />} />
+<Route path="/reset-password" element={<ForgotPasswordPage />} />
+<Route path="/verify-email" element={<ForgotPasswordPage />} />
+
+        {/* Student pages */}
         <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
         <Route path="/notebook" element={<ProtectedRoute><MyNotebookPage /></ProtectedRoute>} />
         <Route path="/folders" element={<ProtectedRoute><MyFoldersPage /></ProtectedRoute>} />
@@ -50,6 +60,7 @@ export default function App() {
         <Route path="/pricing" element={<ProtectedRoute><SubscriptionPage /></ProtectedRoute>} />
         <Route path="/payments" element={<ProtectedRoute><PaymentHistoryPage /></ProtectedRoute>} />
 
+        {/* Admin */}
         <Route
           path="/admin"
           element={
@@ -58,6 +69,8 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
+        {/* Moderation */}
         <Route
           path="/moderation"
           element={
@@ -66,6 +79,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
