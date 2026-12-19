@@ -38,7 +38,7 @@ export const sendEmail = async ({ to, subject, html, text }) => {
   });
 
   return {
-    delivered: true,
-    messageId: data?.id,
-  };
+  accepted: true,
+  messageId: data?.id,
+};
 };

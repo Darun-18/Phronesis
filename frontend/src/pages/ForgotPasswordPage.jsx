@@ -1,6 +1,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { ShieldCheck } from 'lucide-react';
 import PublicLayout from '../layouts/PublicLayout';
 import { apiClient, getErrorMessage } from '../services/api';
 
@@ -21,7 +22,6 @@ export default function ForgotPasswordPage() {
 
   const verificationStarted = useRef(false);
 
-  // Email verification
   useEffect(() => {
     if (!isVerify) return;
 
@@ -36,14 +36,21 @@ export default function ForgotPasswordPage() {
     const verifyEmail = async () => {
       setSubmitting(true);
       setError('');
+      setStatusMsg('');
 
       try {
         const res = await apiClient.post('/auth/verify-email', { token });
+
         setStatusMsg(
           res.data.message || 'Your email has been verified successfully!'
         );
       } catch (err) {
-        setError(getErrorMessage(err, 'Email verification failed. The link may have expired.'));
+        setError(
+          getErrorMessage(
+            err,
+            'Email verification failed. The link may have expired.'
+          )
+        );
       } finally {
         setSubmitting(false);
       }
@@ -52,7 +59,6 @@ export default function ForgotPasswordPage() {
     verifyEmail();
   }, [isVerify, token]);
 
-  // Forgot password
   const handleForgot = async (e) => {
     e.preventDefault();
     setError('');
@@ -65,7 +71,8 @@ export default function ForgotPasswordPage() {
       });
 
       setStatusMsg(
-        res.data.message || 'If the account exists, a password reset link has been sent.'
+        res.data.message ||
+          'If the account exists, a password reset link has been sent.'
       );
     } catch (err) {
       setError(getErrorMessage(err, 'Unable to send the reset link.'));
@@ -74,7 +81,6 @@ export default function ForgotPasswordPage() {
     }
   };
 
-  // Reset password
   const handleReset = async (e) => {
     e.preventDefault();
     setError('');
@@ -105,13 +111,19 @@ export default function ForgotPasswordPage() {
       });
 
       setStatusMsg(
-        res.data.message || 'Password updated successfully. You can now sign in.'
+        res.data.message ||
+          'Password updated successfully. You can now sign in.'
       );
 
       setPassword('');
       setConfirmPassword('');
     } catch (err) {
-      setError(getErrorMessage(err, 'Unable to reset password. The link may have expired.'));
+      setError(
+        getErrorMessage(
+          err,
+          'Unable to reset password. The link may have expired.'
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -121,6 +133,15 @@ export default function ForgotPasswordPage() {
     <PublicLayout>
       <div className="mx-auto max-w-md px-4 py-16 sm:px-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+          <div className="mb-5 flex items-center gap-3">
+            <div className="rounded-xl bg-navy-50 p-2.5">
+              <ShieldCheck className="h-6 w-6 text-navy-800" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-navy-950">Phronesis</p>
+              <p className="text-xs text-slate-500">Knowledge with Purpose.</p>
+            </div>
+          </div>
 
           <h1 className="text-xl font-bold text-navy-950">
             {isVerify
@@ -164,6 +185,7 @@ export default function ForgotPasswordPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
+                autoComplete="email"
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
               />
 
@@ -182,20 +204,24 @@ export default function ForgotPasswordPage() {
               <input
                 required
                 minLength={8}
+                maxLength={128}
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="New password"
+                autoComplete="new-password"
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
               />
 
               <input
                 required
                 minLength={8}
+                maxLength={128}
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Confirm new password"
+                autoComplete="new-password"
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
               />
 
@@ -223,7 +249,6 @@ export default function ForgotPasswordPage() {
               Back to Sign In
             </Link>
           </div>
-
         </div>
       </div>
     </PublicLayout>

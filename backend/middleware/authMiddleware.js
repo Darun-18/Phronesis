@@ -1,3 +1,4 @@
+
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
@@ -5,15 +6,23 @@ import { AppError } from '../utils/errors.js';
 
 export const signAuthToken = (user) => {
   if (!env.jwtSecret) {
-    throw new AppError('JWT secret is not configured on server', 500, 'AUTH_CONFIG_ERROR');
+    throw new AppError(
+      'JWT secret is not configured on server',
+      500,
+      'AUTH_CONFIG_ERROR'
+    );
   }
+
   return jwt.sign(
     {
       sub: String(user.id),
       role: user.role,
     },
     env.jwtSecret,
-    { expiresIn: env.jwtExpiresIn }
+    {
+      expiresIn: env.jwtExpiresIn,
+      algorithm: 'HS256',
+    }
   );
 };
 
@@ -40,26 +49,53 @@ const extractToken = (req) => {
   if (req.cookies?.[env.cookieName]) {
     return req.cookies[env.cookieName];
   }
+
   const authHeader = req.headers.authorization;
+
   if (authHeader?.startsWith('Bearer ')) {
     return authHeader.slice(7).trim();
   }
+
   return null;
 };
 
 export const authenticateOptional = async (req, _res, next) => {
+  const token = extractToken(req);
+
+  if (!token || !env.jwtSecret) {
+    req.user = null;
+    return next();
+  }
+
+  let payload;
+
   try {
-    const token = extractToken(req);
-    if (!token || !env.jwtSecret) {
-      req.user = null;
-      return next();
-    }
-    const payload = jwt.verify(token, env.jwtSecret);
-    const userId = Number.parseInt(payload.sub, 10);
-    if (Number.isNaN(userId)) {
-      req.user = null;
-      return next();
-    }
+    payload = jwt.verify(token, env.jwtSecret, {
+      algorithms: ['HS256'],
+    });
+  } catch {
+    req.user = null;
+    return next();
+  }
+
+  const subject = payload?.sub;
+
+  if (
+    typeof subject !== 'string' ||
+    !/^[1-9]\d*$/.test(subject)
+  ) {
+    req.user = null;
+    return next();
+  }
+
+  const userId = Number(subject);
+
+  if (!Number.isSafeInteger(userId)) {
+    req.user = null;
+    return next();
+  }
+
+  try {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -85,33 +121,51 @@ export const authenticateOptional = async (req, _res, next) => {
         },
       },
     });
+
     if (!user || user.status !== 'ACTIVE') {
       req.user = null;
       return next();
     }
+
     req.user = user;
-    next();
-  } catch {
-    req.user = null;
-    next();
+    return next();
+  } catch (error) {
+    return next(error);
   }
 };
 
-export const requireAuth = async (req, res, next) => {
-  await authenticateOptional(req, res, () => {
-    if (!req.user) {
-      return next(new AppError('Authentication required', 401, 'UNAUTHORIZED'));
+export const requireAuth = (req, res, next) => {
+  authenticateOptional(req, res, (error) => {
+    if (error) {
+      return next(error);
     }
+
+    if (!req.user) {
+      return next(
+        new AppError('Authentication required', 401, 'UNAUTHORIZED')
+      );
+    }
+
     return next();
   });
 };
 
 export const requireRole = (...allowedRoles) => (req, _res, next) => {
   if (!req.user) {
-    return next(new AppError('Authentication required', 401, 'UNAUTHORIZED'));
+    return next(
+      new AppError('Authentication required', 401, 'UNAUTHORIZED')
+    );
   }
+
   if (!allowedRoles.includes(req.user.role)) {
-    return next(new AppError('Insufficient permissions for this action', 403, 'FORBIDDEN'));
+    return next(
+      new AppError(
+        'Insufficient permissions for this action',
+        403,
+        'FORBIDDEN'
+      )
+    );
   }
+
   return next();
 };

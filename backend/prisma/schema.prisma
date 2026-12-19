@@ -674,7 +674,8 @@ model DocumentProcessingJob {
 
   resource Resource         @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   version  ResourceVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
-
+  attemptCount Int       @default(0) @map("attempt_count")
+  startedAt    DateTime? @map("started_at")
   @@index([resourceId])
   @@map("document_processing_jobs")
 }

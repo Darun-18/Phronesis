@@ -8,7 +8,6 @@ import RegisterPage from './pages/RegisterPage';
 import LoginPage from './pages/LoginPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 
-
 import DashboardPage from './pages/DashboardPage';
 import MyNotebookPage from './pages/MyNotebookPage';
 import MyFoldersPage from './pages/MyFoldersPage';
@@ -36,11 +35,10 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/login" element={<LoginPage />} />
 
-        {/* Authentication pages */}
-{/* Authentication pages */}
-<Route path="/forgot-password" element={<ForgotPasswordPage />} />
-<Route path="/reset-password" element={<ForgotPasswordPage />} />
-<Route path="/verify-email" element={<ForgotPasswordPage />} />
+        {/* Authentication */}
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ForgotPasswordPage />} />
+        <Route path="/verify-email" element={<ForgotPasswordPage />} />
 
         {/* Student pages */}
         <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
@@ -80,6 +78,7 @@ export default function App() {
           }
         />
 
+        {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

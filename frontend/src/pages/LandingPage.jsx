@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -14,6 +15,7 @@ import {
   Sparkles,
   UploadCloud,
 } from 'lucide-react';
+
 import PublicLayout from '../layouts/PublicLayout';
 import { fetchPlatformMeta, fetchSystemHealth } from '../services/api';
 
@@ -67,7 +69,7 @@ const libraryBenefits = [
   {
     icon: Layers,
     title: 'Version History & Alerts',
-    text: 'When contributors upload a newer edition, everyone who saved it receives an instant update notification.',
+    text: 'When contributors upload a newer edition, everyone who saved it receives an update notification.',
   },
 ];
 
@@ -99,7 +101,7 @@ const workflowSteps = [
     icon: Sparkles,
     title: 'Revise Deeper with AI',
     description:
-      'Use optional premium AI credits to ask questions with page citations, generate quizzes, and master exam units.',
+      'Use AI study tools to ask questions, generate quizzes, and prepare for your exams.',
   },
 ];
 
@@ -109,7 +111,8 @@ const pricingPlans = [
     price: '₹0',
     period: 'forever',
     badge: 'Core Platform',
-    description: 'Everything needed to organise personal notes and collaborate across colleges.',
+    description:
+      'Everything needed to organise personal notes and collaborate across colleges.',
     features: [
       'Personal notebook & nested folders',
       'Upload PDF, PPT, DOCX, images & TXT',
@@ -124,8 +127,9 @@ const pricingPlans = [
     name: 'AI Student',
     price: '₹49',
     period: '/month',
-    badge: 'Popular (Phase 8)',
-    description: 'Configurable monthly AI credits for active exam preparation.',
+    badge: 'Most Popular',
+    description:
+      'Configurable monthly AI credits for active exam preparation.',
     features: [
       'Everything in Free plan',
       'Ask My PDF with source page numbers',
@@ -140,8 +144,9 @@ const pricingPlans = [
     name: 'AI Student Pro',
     price: '₹99',
     period: '/month',
-    badge: 'Heavy Revision (Phase 8)',
-    description: 'Higher processing limits and full previous-year question paper analysis.',
+    badge: 'For Intensive Study',
+    description:
+      'Higher processing limits and advanced exam preparation features.',
     features: [
       'Everything in AI Student',
       'Higher monthly AI credit allowance',
@@ -161,15 +166,18 @@ export default function LandingPage() {
 
   useEffect(() => {
     let active = true;
+
     Promise.all([fetchSystemHealth(), fetchPlatformMeta()])
       .then(([healthRes, metaRes]) => {
         if (!active) return;
+
         setHealth(healthRes.data);
         setMeta(metaRes.data);
       })
       .catch(() => {
         if (active) setApiError(true);
       });
+
     return () => {
       active = false;
     };
@@ -195,18 +203,18 @@ export default function LandingPage() {
                 {health?.status === 'ok'
                   ? `API Connected • Phase ${health.phase} Active`
                   : apiError
-                    ? 'Frontend Preview • Start Backend on :5000 for Live API'
-                    : 'Connecting to Platform API...'}
+                    ? 'Platform Preview • API Temporarily Unavailable'
+                    : 'Connecting to Phronesis...'}
               </div>
 
               <h1 className="mt-6 text-4xl font-extrabold tracking-tight text-navy-950 sm:text-5xl lg:text-6xl">
-                Your Personal Academic Notebook &amp; Shared College Library
+                Phronesis — Your Academic World, Organised.
               </h1>
 
               <p className="mt-6 max-w-2xl text-lg leading-relaxed text-slate-600">
-                Organise lecture notes by college, department, semester, subject, and unit. Keep
-                files private by default, publish standout resources to help peers, and unlock
-                page-cited AI exam study tools when you need them.
+                Organise lecture notes by college, department, semester, subject,
+                and unit. Keep files private by default, discover useful academic
+                resources, and make studying more effective with AI-powered tools.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -217,6 +225,7 @@ export default function LandingPage() {
                   Create Free Student Account
                   <ArrowRight className="h-4 w-4" />
                 </Link>
+
                 <Link
                   to="/login"
                   className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-navy-300 hover:bg-slate-50"
@@ -226,15 +235,15 @@ export default function LandingPage() {
               </div>
 
               <p className="mt-5 text-xs font-medium text-slate-500">
-                Core concept:{' '}
+                Our philosophy:{' '}
                 <span className="font-semibold text-navy-800">
-                  Every student is both a learner and a contributor.
+                  Knowledge with Purpose.
                 </span>{' '}
-                Works with any verified email address.
+                Every student can learn and contribute.
               </p>
             </div>
 
-            {/* Product Architecture Preview Card */}
+            {/* Platform Preview Card */}
             <div className="lg:col-span-5">
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-4">
@@ -243,9 +252,10 @@ export default function LandingPage() {
                       Platform Capabilities
                     </p>
                     <h2 className="mt-1 text-base font-bold text-slate-900">
-                      Live Backend Specification
+                      Phronesis Platform
                     </h2>
                   </div>
+
                   <FileText className="h-5 w-5 text-navy-700" />
                 </div>
 
@@ -254,6 +264,7 @@ export default function LandingPage() {
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Supported Formats
                     </p>
+
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {(
                         meta?.supportedFileTypes || [
@@ -282,26 +293,33 @@ export default function LandingPage() {
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Resource Visibility Levels
                     </p>
+
                     <div className="mt-2 grid grid-cols-2 gap-2">
-                      {(meta?.visibilityLevels || ['PRIVATE', 'COLLEGE', 'PUBLIC', 'LINK']).map(
-                        (lvl) => (
-                          <div
-                            key={lvl}
-                            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-navy-900"
-                          >
-                            {lvl}
-                          </div>
-                        )
-                      )}
+                      {(
+                        meta?.visibilityLevels || [
+                          'PRIVATE',
+                          'COLLEGE',
+                          'PUBLIC',
+                          'LINK',
+                        ]
+                      ).map((lvl) => (
+                        <div
+                          key={lvl}
+                          className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-navy-900"
+                        >
+                          {lvl}
+                        </div>
+                      ))}
                     </div>
                   </div>
 
                   <div className="rounded-xl bg-navy-950 p-4 text-white">
                     <p className="text-xs font-semibold uppercase tracking-wider text-navy-200">
-                      Build Status
+                      Phronesis
                     </p>
                     <p className="mt-1 text-sm font-medium">
-                      Phase 1 Foundation running. MySQL &amp; Student Auth activate in Phase 2.
+                      An academic workspace for organised learning, resource
+                      discovery, and intelligent study.
                     </p>
                   </div>
                 </div>
@@ -315,26 +333,32 @@ export default function LandingPage() {
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <p className="text-xs font-semibold uppercase tracking-wider text-navy-700">
-            Why Smart College Notebook
+            Why Phronesis
           </p>
+
           <h2 className="mt-2 text-3xl font-bold tracking-tight text-navy-950">
             Built to fix fragmented college study materials
           </h2>
         </div>
+
         <div className="mt-10 grid gap-6 md:grid-cols-3">
           {problemCards.map((item) => (
             <div
               key={item.title}
               className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
             >
-              <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.description}</p>
+              <h3 className="text-base font-bold text-slate-900">
+                {item.title}
+              </h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                {item.description}
+              </p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Personal Notebook + Shared Library Benefits */}
+      {/* Personal Notebook + Shared Library */}
       <section id="features" className="border-y border-slate-200 bg-white py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid gap-12 lg:grid-cols-2">
@@ -342,20 +366,28 @@ export default function LandingPage() {
               <span className="rounded-full bg-navy-50 px-3 py-1 text-xs font-semibold text-navy-800">
                 Personal Notebook
               </span>
+
               <h2 className="mt-4 text-2xl font-bold text-navy-950">
                 A structured digital binder for every semester
               </h2>
+
               <div className="mt-6 space-y-5">
                 {notebookBenefits.map((item) => {
                   const Icon = item.icon;
+
                   return (
                     <div key={item.title} className="flex gap-4">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy-50 text-navy-800">
                         <Icon className="h-5 w-5" />
                       </div>
+
                       <div>
-                        <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
-                        <p className="mt-1 text-sm text-slate-600">{item.text}</p>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          {item.title}
+                        </h3>
+                        <p className="mt-1 text-sm text-slate-600">
+                          {item.text}
+                        </p>
                       </div>
                     </div>
                   );
@@ -367,20 +399,28 @@ export default function LandingPage() {
               <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
                 Shared Academic Library
               </span>
+
               <h2 className="mt-4 text-2xl font-bold text-navy-950">
                 Collaborate across colleges without losing attribution
               </h2>
+
               <div className="mt-6 space-y-5">
                 {libraryBenefits.map((item) => {
                   const Icon = item.icon;
+
                   return (
                     <div key={item.title} className="flex gap-4">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
                         <Icon className="h-5 w-5" />
                       </div>
+
                       <div>
-                        <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
-                        <p className="mt-1 text-sm text-slate-600">{item.text}</p>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          {item.title}
+                        </h3>
+                        <p className="mt-1 text-sm text-slate-600">
+                          {item.text}
+                        </p>
                       </div>
                     </div>
                   );
@@ -392,11 +432,15 @@ export default function LandingPage() {
       </section>
 
       {/* How It Works */}
-      <section id="how-it-works" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+      <section
+        id="how-it-works"
+        className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"
+      >
         <div className="text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-navy-700">
             How It Works
           </p>
+
           <h2 className="mt-2 text-3xl font-bold tracking-tight text-navy-950">
             From private notes to collaborative mastery
           </h2>
@@ -405,6 +449,7 @@ export default function LandingPage() {
         <div className="mt-12 grid gap-6 md:grid-cols-3">
           {workflowSteps.map((item) => {
             const Icon = item.icon;
+
             return (
               <div
                 key={item.step}
@@ -416,8 +461,13 @@ export default function LandingPage() {
                   </span>
                   <Icon className="h-5 w-5 text-navy-800" />
                 </div>
-                <h3 className="mt-4 text-lg font-bold text-slate-900">{item.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.description}</p>
+
+                <h3 className="mt-4 text-lg font-bold text-slate-900">
+                  {item.title}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                  {item.description}
+                </p>
               </div>
             );
           })}
@@ -431,22 +481,29 @@ export default function LandingPage() {
             <div className="lg:col-span-6">
               <div className="inline-flex items-center gap-2 rounded-full bg-navy-800 px-3 py-1 text-xs font-semibold text-navy-100">
                 <Sparkles className="h-3.5 w-3.5" />
-                Optional Premium AI Layer (Phase 7)
+                Intelligent Learning Tools
               </div>
+
               <h2 className="mt-4 text-3xl font-bold tracking-tight">
                 AI Study Assistant grounded in your actual PDFs
               </h2>
+
               <p className="mt-4 text-sm leading-relaxed text-navy-200">
-                Useful even without AI—the core notebook and shared library are always free. When
-                exams approach, use retrieval-augmented Gemini tools that cite exact source pages
-                from your permitted documents.
+                Make studying more effective with AI-assisted document
+                understanding, summaries, question generation, and revision
+                tools. Availability depends on the features enabled in your
+                account.
               </p>
             </div>
+
             <div className="lg:col-span-6">
               <div className="rounded-2xl border border-navy-800 bg-navy-900/70 p-6">
                 <ul className="space-y-3.5">
                   {aiFeatures.map((feat) => (
-                    <li key={feat} className="flex items-start gap-3 text-sm text-navy-50">
+                    <li
+                      key={feat}
+                      className="flex items-start gap-3 text-sm text-navy-50"
+                    >
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                       <span>{feat}</span>
                     </li>
@@ -459,17 +516,22 @@ export default function LandingPage() {
       </section>
 
       {/* Pricing */}
-      <section id="pricing" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+      <section
+        id="pricing"
+        className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"
+      >
         <div className="text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-navy-700">
             Freemium Pricing
           </p>
+
           <h2 className="mt-2 text-3xl font-bold tracking-tight text-navy-950">
             Free core notebook, optional AI credits
           </h2>
+
           <p className="mx-auto mt-3 max-w-xl text-sm text-slate-600">
-            Subscription tiers and credit costs are admin-configurable and backed by verified
-            Razorpay payments in Phase 8.
+            Explore the free platform and optional AI-powered study features.
+            Subscription plans and availability will be confirmed at launch.
           </p>
         </div>
 
@@ -485,25 +547,41 @@ export default function LandingPage() {
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-bold text-slate-900">{plan.name}</h3>
+                  <h3 className="text-lg font-bold text-slate-900">
+                    {plan.name}
+                  </h3>
+
                   <span className="rounded-full bg-navy-50 px-2.5 py-0.5 text-xs font-semibold text-navy-800">
                     {plan.badge}
                   </span>
                 </div>
+
                 <div className="mt-4 flex items-baseline gap-1">
-                  <span className="text-3xl font-extrabold text-navy-950">{plan.price}</span>
-                  <span className="text-sm text-slate-500">{plan.period}</span>
+                  <span className="text-3xl font-extrabold text-navy-950">
+                    {plan.price}
+                  </span>
+                  <span className="text-sm text-slate-500">
+                    {plan.period}
+                  </span>
                 </div>
-                <p className="mt-3 text-sm text-slate-600">{plan.description}</p>
+
+                <p className="mt-3 text-sm text-slate-600">
+                  {plan.description}
+                </p>
+
                 <ul className="mt-6 space-y-2.5">
                   {plan.features.map((feature) => (
-                    <li key={feature} className="flex items-start gap-2.5 text-sm text-slate-700">
+                    <li
+                      key={feature}
+                      className="flex items-start gap-2.5 text-sm text-slate-700"
+                    >
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" />
                       <span>{feature}</span>
                     </li>
                   ))}
                 </ul>
               </div>
+
               <Link
                 to="/register"
                 className={`mt-8 block rounded-xl px-4 py-2.5 text-center text-sm font-semibold transition ${

@@ -16,7 +16,12 @@ ai-service/venv/
 frontend/.env
 backend/.env
 ai-service/.env
+# Python environment
+.venv/
+venv/
 
+# Environment example files should remain tracked
+!.env.example
 # Build outputs
 frontend/dist/
 frontend/build/

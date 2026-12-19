@@ -1,3 +1,4 @@
+
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
@@ -56,6 +57,7 @@ export default function AppLayout({ children }) {
   if (['MODERATOR', 'COLLEGE_ADMIN', 'SUPER_ADMIN'].includes(user?.role)) {
     navItems.push({ to: '/moderation', label: 'Moderation', icon: ShieldAlert });
   }
+
   if (['COLLEGE_ADMIN', 'SUPER_ADMIN'].includes(user?.role)) {
     navItems.push({ to: '/admin', label: 'Admin Console', icon: Shield });
   }
@@ -67,7 +69,6 @@ export default function AppLayout({ children }) {
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      {/* Mobile overlay */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
@@ -75,7 +76,6 @@ export default function AppLayout({ children }) {
         />
       )}
 
-      {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:static lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
@@ -86,12 +86,17 @@ export default function AppLayout({ children }) {
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-navy-800 text-white">
               <BookOpen className="h-4 w-4" />
             </div>
-            <span className="text-sm font-bold text-navy-950">Smart Notebook</span>
+
+            <span className="text-sm font-bold text-navy-950">
+              Phronesis
+            </span>
           </Link>
+
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
             className="rounded-lg p-1 text-slate-500 lg:hidden"
+            aria-label="Close menu"
           >
             <X className="h-5 w-5" />
           </button>
@@ -100,6 +105,7 @@ export default function AppLayout({ children }) {
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
           {navItems.map((item) => {
             const Icon = item.icon;
+
             return (
               <NavLink
                 key={item.to}
@@ -128,6 +134,7 @@ export default function AppLayout({ children }) {
               {user?.role}
             </p>
           </div>
+
           <button
             type="button"
             onClick={handleLogout}
@@ -139,7 +146,6 @@ export default function AppLayout({ children }) {
         </div>
       </aside>
 
-      {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
           <div className="flex flex-1 items-center gap-3">
@@ -151,6 +157,7 @@ export default function AppLayout({ children }) {
             >
               <Menu className="h-5 w-5" />
             </button>
+
             <form onSubmit={handleSearch} className="relative w-full max-w-md">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
@@ -171,6 +178,7 @@ export default function AppLayout({ children }) {
               <Sparkles className="h-3.5 w-3.5" />
               <span>{user?.aiCredits ?? 0} Credits</span>
             </Link>
+
             <Link
               to="/upload"
               className="inline-flex items-center gap-1.5 rounded-xl bg-navy-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-navy-900"

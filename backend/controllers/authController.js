@@ -179,7 +179,7 @@ export const register = asyncHandler(async (req, res) => {
       subject: 'Verify your Smart College Notebook email',
 
       text: `
-Welcome to Smart College Notebook, ${name}!
+Welcome to Phronesis, ${name}!
 
 Please verify your email using this link:
 ${verifyUrl}
@@ -189,7 +189,8 @@ This link expires in 24 hours.
 
       html: `
         <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;">
-          <h2>Welcome to Smart College Notebook!</h2>
+          <h2>Welcome to Phronesis</h2>
+          <p><strong>Your Smart Notebook.</strong></p>
           <p>Hello ${escapeHtml(name)},</p>
           <p>Thank you for registering.</p>
           <p>Please verify your email address using the button below.</p>
@@ -444,7 +445,7 @@ export const resendVerification = asyncHandler(async (req, res) => {
   try {
     await sendEmail({
       to: normalizedEmail,
-      subject: 'Verify your Smart College Notebook email',
+      subject: 'Verify your Phronesis email',
 
       text: `Please verify your email here: ${verifyUrl}`,
 
@@ -523,7 +524,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     try {
       await sendEmail({
         to: normalizedEmail,
-        subject: 'Reset your Smart College Notebook password',
+        subject: 'Reset your Phronesis password',
 
         text: `
 Reset your password using this link:

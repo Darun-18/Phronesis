@@ -1,3 +1,4 @@
+
 import fs from 'node:fs';
 import { prisma } from '../config/prisma.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
@@ -21,7 +22,11 @@ const resourceInclude = {
       profileImage: true,
       memberships: {
         where: { isPrimary: true },
-        include: { college: { select: { id: true, name: true, shortCode: true } } },
+        include: {
+          college: {
+            select: { id: true, name: true, shortCode: true },
+          },
+        },
         take: 1,
       },
     },
@@ -30,13 +35,21 @@ const resourceInclude = {
   subject: {
     include: {
       semester: true,
-      course: { include: { department: true, programme: true } },
+      course: {
+        include: { department: true, programme: true },
+      },
     },
   },
   unit: true,
   folder: { select: { id: true, name: true } },
-  _count: { select: { comments: true, ratings: true, savedBy: true } },
+  _count: {
+    select: { comments: true, ratings: true, savedBy: true },
+  },
 };
+
+// --------------------------------------------------
+// INITIAL RESOURCE UPLOAD
+// --------------------------------------------------
 
 export const initUpload = asyncHandler(async (req, res) => {
   const {
@@ -54,30 +67,64 @@ export const initUpload = asyncHandler(async (req, res) => {
     uploaderDeclaredOk,
   } = req.body;
 
-  const { ext, safeFilename } = validateFileMetadata({ filename, mimeType, fileSize });
+  const { ext, safeFilename } = validateFileMetadata({
+    filename,
+    mimeType,
+    fileSize,
+  });
 
   if (folderId) {
-    const folder = await prisma.folder.findFirst({ where: { id: folderId, userId: req.user.id } });
+    const folder = await prisma.folder.findFirst({
+      where: {
+        id: folderId,
+        userId: req.user.id,
+      },
+    });
+
     if (!folder) {
-      throw new AppError('Target folder not found', 404, 'FOLDER_NOT_FOUND');
+      throw new AppError(
+        'Target folder not found',
+        404,
+        'FOLDER_NOT_FOUND'
+      );
     }
   }
 
-  // Enforce plan storage limit
   const activeSub = await prisma.subscription.findFirst({
-    where: { userId: req.user.id, status: 'ACTIVE' },
+    where: {
+      userId: req.user.id,
+      status: 'ACTIVE',
+    },
     include: { plan: true },
     orderBy: { createdAt: 'desc' },
   });
-  const limitBytes = BigInt((activeSub?.plan?.storageLimitMb ?? 250) * 1024 * 1024);
-  if (BigInt(req.user.storageUsedBytes || 0) + BigInt(fileSize) > limitBytes) {
-    throw new AppError('Storage limit reached for your current plan', 403, 'STORAGE_LIMIT_EXCEEDED');
+
+  const limitBytes = BigInt(
+    (activeSub?.plan?.storageLimitMb ?? 250) * 1024 * 1024
+  );
+
+  if (
+    BigInt(req.user.storageUsedBytes || 0) +
+    BigInt(fileSize) >
+    limitBytes
+  ) {
+    throw new AppError(
+      'Storage limit reached for your current plan',
+      403,
+      'STORAGE_LIMIT_EXCEEDED'
+    );
   }
 
-  const storageKey = generateStorageKey(req.user.id, safeFilename);
-  const resolvedCollegeId = collegeId || req.user.memberships?.[0]?.collegeId || null;
+  const storageKey = generateStorageKey(
+    req.user.id,
+    safeFilename
+  );
 
-  // All uploaded resources start PRIVATE
+  const resolvedCollegeId =
+    collegeId ||
+    req.user.memberships?.[0]?.collegeId ||
+    null;
+
   const resource = await prisma.resource.create({
     data: {
       ownerId: req.user.id,
@@ -116,20 +163,45 @@ export const initUpload = asyncHandler(async (req, res) => {
   });
 });
 
+// --------------------------------------------------
+// LOCAL FILE UPLOAD
+// --------------------------------------------------
+
 export const localUpload = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const resource = await prisma.resource.findUnique({ where: { id: resourceId } });
+
+  const resource = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
   if (!resource || resource.ownerId !== req.user.id) {
-    throw new AppError('Resource not found or unauthorized', 404, 'RESOURCE_NOT_FOUND');
-  }
-  const buffer = req.body;
-  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
-    throw new AppError('File binary payload is required', 400, 'EMPTY_UPLOAD');
+    throw new AppError(
+      'Resource not found or unauthorized',
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
   }
 
-  const targetKey = req.query.versionKey ? String(req.query.versionKey) : resource.storageKey;
+  const buffer = req.body;
+
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new AppError(
+      'File binary payload is required',
+      400,
+      'EMPTY_UPLOAD'
+    );
+  }
+
+  const targetKey = req.query.versionKey
+    ? String(req.query.versionKey)
+    : resource.storageKey;
+
   if (!targetKey.startsWith(`resources/${req.user.id}/`)) {
-    throw new AppError('Invalid upload key', 403, 'FORBIDDEN');
+    throw new AppError(
+      'Invalid upload key',
+      403,
+      'FORBIDDEN'
+    );
   }
 
   const saved = await saveLocalObject({
@@ -147,39 +219,66 @@ export const localUpload = asyncHandler(async (req, res) => {
   });
 });
 
+// --------------------------------------------------
+// COMPLETE INITIAL UPLOAD
+// --------------------------------------------------
+
 export const completeUpload = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const resource = await prisma.resource.findUnique({ where: { id: resourceId } });
+
+  const resource = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
   if (!resource || resource.ownerId !== req.user.id) {
-    throw new AppError('Resource not found or unauthorized', 404, 'RESOURCE_NOT_FOUND');
+    throw new AppError(
+      'Resource not found or unauthorized',
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
   }
 
   let sha256Hash = req.body.sha256Hash || null;
   let actualSize = Number(resource.fileSize);
 
-  const localInfo = await computeLocalFileHash(resource.storageKey).catch(() => null);
+  const localInfo = await computeLocalFileHash(
+    resource.storageKey
+  ).catch(() => null);
+
   if (localInfo) {
     sha256Hash = localInfo.sha256Hash;
     actualSize = localInfo.fileSize;
   }
 
-  // Duplicate SHA-256 detection notice
   const duplicateMatch = sha256Hash
     ? await prisma.resource.findFirst({
         where: {
           sha256Hash,
           id: { not: resource.id },
           status: 'ACTIVE',
-          visibility: { in: ['PUBLIC', 'COLLEGE'] },
+          visibility: {
+            in: ['PUBLIC', 'COLLEGE'],
+          },
         },
-        select: { id: true, title: true },
+        select: {
+          id: true,
+          title: true,
+        },
       })
     : null;
 
   const updated = await prisma.$transaction(async (tx) => {
     const version = await tx.resourceVersion.upsert({
-      where: { resourceId_versionNumber: { resourceId: resource.id, versionNumber: 1 } },
-      update: { sha256Hash, fileSize: BigInt(actualSize) },
+      where: {
+        resourceId_versionNumber: {
+          resourceId: resource.id,
+          versionNumber: 1,
+        },
+      },
+      update: {
+        sha256Hash,
+        fileSize: BigInt(actualSize),
+      },
       create: {
         resourceId: resource.id,
         versionNumber: 1,
@@ -203,10 +302,18 @@ export const completeUpload = asyncHandler(async (req, res) => {
 
     await tx.user.update({
       where: { id: req.user.id },
-      data: { storageUsedBytes: { increment: BigInt(actualSize) } },
+      data: {
+        storageUsedBytes: {
+          increment: BigInt(actualSize),
+        },
+      },
     });
 
-    if (resource.fileType === 'PDF' && req.body.enableAiIndexing) {
+    // Queue PDF indexing.
+    if (
+      resource.fileType === 'PDF' &&
+      req.body.enableAiIndexing
+    ) {
       await tx.documentProcessingJob.create({
         data: {
           resourceId: resource.id,
@@ -224,29 +331,60 @@ export const completeUpload = asyncHandler(async (req, res) => {
     data: {
       resource: updated,
       duplicateNotice: duplicateMatch
-        ? { id: duplicateMatch.id, title: duplicateMatch.title }
+        ? {
+            id: duplicateMatch.id,
+            title: duplicateMatch.title,
+          }
         : null,
     },
   });
 });
 
+// --------------------------------------------------
+// UPLOAD NEW RESOURCE VERSION
+// --------------------------------------------------
+
 export const uploadNewVersion = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const existing = await prisma.resource.findUnique({ where: { id: resourceId } });
-  if (!existing || existing.ownerId !== req.user.id || existing.status === 'REMOVED') {
-    throw new AppError('Resource not found or unauthorized', 404, 'RESOURCE_NOT_FOUND');
+
+  const existing = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
+  if (
+    !existing ||
+    existing.ownerId !== req.user.id ||
+    existing.status === 'REMOVED'
+  ) {
+    throw new AppError(
+      'Resource not found or unauthorized',
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
   }
 
   const { filename, mimeType, fileSize, changeNote } = req.body;
-  const { safeFilename } = validateFileMetadata({ filename, mimeType, fileSize });
-  const newKey = generateStorageKey(req.user.id, safeFilename);
+
+  const { safeFilename } = validateFileMetadata({
+    filename,
+    mimeType,
+    fileSize,
+  });
+
+  const newKey = generateStorageKey(
+    req.user.id,
+    safeFilename
+  );
+
   const uploadTarget = await getSignedUploadTarget({
     resourceId: existing.id,
     storageKey: newKey,
     mimeType,
   });
+
   if (uploadTarget.provider === 'local') {
-    uploadTarget.uploadUrl = `${uploadTarget.uploadUrl}?versionKey=${encodeURIComponent(newKey)}`;
+    uploadTarget.uploadUrl =
+      `${uploadTarget.uploadUrl}?versionKey=${encodeURIComponent(newKey)}`;
   }
 
   res.status(201).json({
@@ -259,66 +397,116 @@ export const uploadNewVersion = asyncHandler(async (req, res) => {
   });
 });
 
+// --------------------------------------------------
+// COMPLETE NEW VERSION + QUEUE PDF INDEXING
+// --------------------------------------------------
+
 export const completeNewVersion = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const existing = await prisma.resource.findUnique({ where: { id: resourceId } });
-  if (!existing || existing.ownerId !== req.user.id || existing.status === 'REMOVED') {
-    throw new AppError('Resource not found or unauthorized', 404, 'RESOURCE_NOT_FOUND');
+
+  const existing = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
+  if (
+    !existing ||
+    existing.ownerId !== req.user.id ||
+    existing.status === 'REMOVED'
+  ) {
+    throw new AppError(
+      'Resource not found or unauthorized',
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
   }
 
   const { versionStorageKey, changeNote, fileSize } = req.body;
-  if (!versionStorageKey || !versionStorageKey.startsWith(`resources/${req.user.id}/`)) {
-    throw new AppError('Invalid version storage key', 400, 'INVALID_STORAGE_KEY');
+
+  if (
+    !versionStorageKey ||
+    !versionStorageKey.startsWith(`resources/${req.user.id}/`)
+  ) {
+    throw new AppError(
+      'Invalid version storage key',
+      400,
+      'INVALID_STORAGE_KEY'
+    );
   }
 
-  const localInfo = await computeLocalFileHash(versionStorageKey).catch(() => null);
-  const actualSize = localInfo?.fileSize || Number(fileSize || existing.fileSize);
+  const localInfo = await computeLocalFileHash(
+    versionStorageKey
+  ).catch(() => null);
+
+  const actualSize =
+    localInfo?.fileSize ||
+    Number(fileSize || existing.fileSize);
+
   const sha256Hash = localInfo?.sha256Hash || null;
   const nextVersion = existing.currentVersion + 1;
 
-  const { updatedResource, saversCount } = await prisma.$transaction(async (tx) => {
-    await tx.resourceVersion.create({
-      data: {
-        resourceId: existing.id,
-        versionNumber: nextVersion,
-        storageKey: versionStorageKey,
-        fileSize: BigInt(actualSize),
-        sha256Hash,
-        changeNote: changeNote || `Updated to v${nextVersion}`,
-      },
-    });
-
-    const updated = await tx.resource.update({
-      where: { id: existing.id },
-      data: {
-        storageKey: versionStorageKey,
-        fileSize: BigInt(actualSize),
-        sha256Hash,
-        currentVersion: nextVersion,
-      },
-      include: resourceInclude,
-    });
-
-    // Notify every student who saved this resource
-    const savers = await tx.savedResource.findMany({
-      where: { resourceId: existing.id, userId: { not: req.user.id } },
-      select: { userId: true },
-    });
-
-    if (savers.length > 0) {
-      await tx.notification.createMany({
-        data: savers.map((s) => ({
-          userId: s.userId,
-          type: 'RESOURCE_VERSION_UPDATE',
-          title: 'Saved Resource Updated',
-          message: `"${existing.title}" has been updated to v${nextVersion}${changeNote ? `: ${changeNote}` : '.'}`,
-          link: `/resources/${existing.id}`,
-        })),
+  const { updatedResource, saversCount } =
+    await prisma.$transaction(async (tx) => {
+      const version = await tx.resourceVersion.create({
+        data: {
+          resourceId: existing.id,
+          versionNumber: nextVersion,
+          storageKey: versionStorageKey,
+          fileSize: BigInt(actualSize),
+          sha256Hash,
+          changeNote:
+            changeNote || `Updated to v${nextVersion}`,
+        },
       });
-    }
 
-    return { updatedResource: updated, saversCount: savers.length };
-  });
+      const updated = await tx.resource.update({
+        where: { id: existing.id },
+        data: {
+          storageKey: versionStorageKey,
+          fileSize: BigInt(actualSize),
+          sha256Hash,
+          currentVersion: nextVersion,
+        },
+        include: resourceInclude,
+      });
+
+      // Every new PDF version receives a separate indexing job.
+      if (existing.fileType === 'PDF') {
+        await tx.documentProcessingJob.create({
+          data: {
+            resourceId: existing.id,
+            versionId: version.id,
+            status: 'QUEUED',
+          },
+        });
+      }
+
+      const savers = await tx.savedResource.findMany({
+        where: {
+          resourceId: existing.id,
+          userId: { not: req.user.id },
+        },
+        select: { userId: true },
+      });
+
+      if (savers.length > 0) {
+        await tx.notification.createMany({
+          data: savers.map((s) => ({
+            userId: s.userId,
+            type: 'RESOURCE_VERSION_UPDATE',
+            title: 'Saved Resource Updated',
+            message:
+              `"${existing.title}" has been updated to v${nextVersion}` +
+              `${changeNote ? `: ${changeNote}` : '.'}`,
+            link: `/resources/${existing.id}`,
+          })),
+        });
+      }
+
+      return {
+        updatedResource: updated,
+        saversCount: savers.length,
+      };
+    });
 
   res.json({
     success: true,
@@ -329,16 +517,33 @@ export const completeNewVersion = asyncHandler(async (req, res) => {
   });
 });
 
+// --------------------------------------------------
+// LIST MY RESOURCES
+// --------------------------------------------------
+
 export const listMyResources = asyncHandler(async (req, res) => {
-  const { q, fileType, folderId, subjectId, bookmarkedOnly } = req.query;
+  const {
+    q,
+    fileType,
+    folderId,
+    subjectId,
+    bookmarkedOnly,
+  } = req.query;
+
   const userId = req.user.id;
 
   const ownedWhere = {
     ownerId: userId,
     status: { not: 'REMOVED' },
-    ...(fileType ? { fileType: String(fileType).toUpperCase() } : {}),
-    ...(folderId ? { folderId: Number.parseInt(folderId, 10) } : {}),
-    ...(subjectId ? { subjectId: Number.parseInt(subjectId, 10) } : {}),
+    ...(fileType
+      ? { fileType: String(fileType).toUpperCase() }
+      : {}),
+    ...(folderId
+      ? { folderId: Number.parseInt(folderId, 10) }
+      : {}),
+    ...(subjectId
+      ? { subjectId: Number.parseInt(subjectId, 10) }
+      : {}),
     ...(q
       ? {
           OR: [
@@ -357,15 +562,24 @@ export const listMyResources = asyncHandler(async (req, res) => {
       include: resourceInclude,
       orderBy: { updatedAt: 'desc' },
     }),
+
     prisma.savedResource.findMany({
       where: {
         userId,
-        ...(folderId ? { folderId: Number.parseInt(folderId, 10) } : {}),
+        ...(folderId
+          ? { folderId: Number.parseInt(folderId, 10) }
+          : {}),
         resource: {
           status: 'ACTIVE',
-          visibility: { in: ['PUBLIC', 'COLLEGE', 'LINK'] },
-          ...(fileType ? { fileType: String(fileType).toUpperCase() } : {}),
-          ...(subjectId ? { subjectId: Number.parseInt(subjectId, 10) } : {}),
+          visibility: {
+            in: ['PUBLIC', 'COLLEGE', 'LINK'],
+          },
+          ...(fileType
+            ? { fileType: String(fileType).toUpperCase() }
+            : {}),
+          ...(subjectId
+            ? { subjectId: Number.parseInt(subjectId, 10) }
+            : {}),
           ...(q
             ? {
                 OR: [
@@ -378,25 +592,38 @@ export const listMyResources = asyncHandler(async (req, res) => {
         },
       },
       include: {
-        folder: { select: { id: true, name: true } },
-        resource: { include: resourceInclude },
+        folder: {
+          select: { id: true, name: true },
+        },
+        resource: {
+          include: resourceInclude,
+        },
       },
       orderBy: { savedAt: 'desc' },
     }),
+
     prisma.bookmark.findMany({
       where: { userId },
       select: { resourceId: true },
     }),
   ]);
 
-  const bookmarkedIds = new Set(bookmarks.map((b) => b.resourceId));
+  const bookmarkedIds = new Set(
+    bookmarks.map((b) => b.resourceId)
+  );
 
-  let ownedItems = owned.map((r) => ({ ...r, isBookmarked: bookmarkedIds.has(r.id), isSavedReference: false }));
+  let ownedItems = owned.map((r) => ({
+    ...r,
+    isBookmarked: bookmarkedIds.has(r.id),
+    isSavedReference: false,
+  }));
+
   let savedItems = savedRefs.map((sr) => ({
     ...sr.resource,
     savedFolder: sr.folder,
     savedAt: sr.savedAt,
-    hasUpdate: sr.resource.currentVersion > sr.lastSeenVersion,
+    hasUpdate:
+      sr.resource.currentVersion > sr.lastSeenVersion,
     isBookmarked: bookmarkedIds.has(sr.resource.id),
     isSavedReference: true,
   }));
@@ -415,6 +642,10 @@ export const listMyResources = asyncHandler(async (req, res) => {
   });
 });
 
+// --------------------------------------------------
+// SHARED LIBRARY
+// --------------------------------------------------
+
 export const listSharedLibrary = asyncHandler(async (req, res) => {
   const {
     q,
@@ -430,11 +661,18 @@ export const listSharedLibrary = asyncHandler(async (req, res) => {
     limit = '12',
   } = req.query;
 
-  const pageNum = Math.max(1, Number.parseInt(page, 10) || 1);
-  const take = Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 12));
+  const pageNum = Math.max(
+    1,
+    Number.parseInt(page, 10) || 1
+  );
+
+  const take = Math.min(
+    50,
+    Math.max(1, Number.parseInt(limit, 10) || 12)
+  );
+
   const skip = (pageNum - 1) * take;
 
-  // Determine which college IDs this user belongs to (for COLLEGE visibility filtering)
   const userCollegeIds = req.user
     ? (
         await prisma.collegeMembership.findMany({
@@ -449,7 +687,10 @@ export const listSharedLibrary = asyncHandler(async (req, res) => {
       ? {
           OR: [
             { visibility: 'PUBLIC' },
-            { visibility: 'COLLEGE', collegeId: { in: userCollegeIds } },
+            {
+              visibility: 'COLLEGE',
+              collegeId: { in: userCollegeIds },
+            },
           ],
         }
       : { visibility: 'PUBLIC' };
@@ -458,37 +699,64 @@ export const listSharedLibrary = asyncHandler(async (req, res) => {
     status: 'ACTIVE',
     AND: [
       visibilityClause,
-      ...(collegeId ? [{ collegeId: Number.parseInt(collegeId, 10) }] : []),
-      ...(subjectId ? [{ subjectId: Number.parseInt(subjectId, 10) }] : []),
-      ...(unitId ? [{ unitId: Number.parseInt(unitId, 10) }] : []),
-      ...(fileType ? [{ fileType: String(fileType).toUpperCase() }] : []),
-      ...(departmentId
-        ? [{ subject: { course: { departmentId: Number.parseInt(departmentId, 10) } } }]
+      ...(collegeId
+        ? [{ collegeId: Number.parseInt(collegeId, 10) }]
         : []),
-      ...(courseId ? [{ subject: { courseId: Number.parseInt(courseId, 10) } }] : []),
+      ...(subjectId
+        ? [{ subjectId: Number.parseInt(subjectId, 10) }]
+        : []),
+      ...(unitId
+        ? [{ unitId: Number.parseInt(unitId, 10) }]
+        : []),
+      ...(fileType
+        ? [{ fileType: String(fileType).toUpperCase() }]
+        : []),
+      ...(departmentId
+        ? [{
+            subject: {
+              course: {
+                departmentId: Number.parseInt(departmentId, 10),
+              },
+            },
+          }]
+        : []),
+      ...(courseId
+        ? [{
+            subject: {
+              courseId: Number.parseInt(courseId, 10),
+            },
+          }]
+        : []),
       ...(semesterNumber
-        ? [{ subject: { semester: { number: Number.parseInt(semesterNumber, 10) } } }]
+        ? [{
+            subject: {
+              semester: {
+                number: Number.parseInt(semesterNumber, 10),
+              },
+            },
+          }]
         : []),
       ...(q
-        ? [
-            {
-              OR: [
-                { title: { contains: String(q) } },
-                { description: { contains: String(q) } },
-                { originalFilename: { contains: String(q) } },
-                { tags: { contains: String(q) } },
-                { college: { name: { contains: String(q) } } },
-                { subject: { name: { contains: String(q) } } },
-              ],
-            },
-          ]
+        ? [{
+            OR: [
+              { title: { contains: String(q) } },
+              { description: { contains: String(q) } },
+              { originalFilename: { contains: String(q) } },
+              { tags: { contains: String(q) } },
+              { college: { name: { contains: String(q) } } },
+              { subject: { name: { contains: String(q) } } },
+            ],
+          }]
         : []),
     ],
   };
 
   const orderBy =
     sort === 'popular'
-      ? [{ saveCount: 'desc' }, { viewCount: 'desc' }]
+      ? [
+          { saveCount: 'desc' },
+          { viewCount: 'desc' },
+        ]
       : [{ createdAt: 'desc' }];
 
   const [items, total] = await Promise.all([
@@ -499,6 +767,7 @@ export const listSharedLibrary = asyncHandler(async (req, res) => {
       skip,
       take,
     }),
+
     prisma.resource.count({ where }),
   ]);
 
@@ -516,47 +785,80 @@ export const listSharedLibrary = asyncHandler(async (req, res) => {
   });
 });
 
+// --------------------------------------------------
+// RESOURCE DETAILS
+// --------------------------------------------------
+
 export const getResourceDetails = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const shareToken = req.query.shareToken ? String(req.query.shareToken) : undefined;
+
+  const shareToken = req.query.shareToken
+    ? String(req.query.shareToken)
+    : undefined;
 
   const resource = await prisma.resource.findUnique({
     where: { id: resourceId },
     include: {
       ...resourceInclude,
-      versions: { orderBy: { versionNumber: 'desc' } },
+      versions: {
+        orderBy: { versionNumber: 'desc' },
+      },
     },
   });
 
-  await canUserAccessResource({ resource, user: req.user, shareToken });
+  await canUserAccessResource({
+    resource,
+    user: req.user,
+    shareToken,
+  });
 
   if (req.user) {
     await prisma.userActivity.create({
-      data: { userId: req.user.id, resourceId: resource.id, action: 'OPEN_RESOURCE' },
+      data: {
+        userId: req.user.id,
+        resourceId: resource.id,
+        action: 'OPEN_RESOURCE',
+      },
     });
+
     await prisma.resource.update({
       where: { id: resource.id },
-      data: { viewCount: { increment: 1 } },
+      data: {
+        viewCount: { increment: 1 },
+      },
     });
   }
 
-  const [savedRecord, bookmarkRecord, ratingStats] = await Promise.all([
-    req.user
-      ? prisma.savedResource.findUnique({
-          where: { userId_resourceId: { userId: req.user.id, resourceId: resource.id } },
-        })
-      : null,
-    req.user
-      ? prisma.bookmark.findUnique({
-          where: { userId_resourceId: { userId: req.user.id, resourceId: resource.id } },
-        })
-      : null,
-    prisma.resourceRating.aggregate({
-      where: { resourceId: resource.id },
-      _avg: { rating: true },
-      _count: { rating: true },
-    }),
-  ]);
+  const [savedRecord, bookmarkRecord, ratingStats] =
+    await Promise.all([
+      req.user
+        ? prisma.savedResource.findUnique({
+            where: {
+              userId_resourceId: {
+                userId: req.user.id,
+                resourceId: resource.id,
+              },
+            },
+          })
+        : null,
+
+      req.user
+        ? prisma.bookmark.findUnique({
+            where: {
+              userId_resourceId: {
+                userId: req.user.id,
+                resourceId: resource.id,
+              },
+            },
+          })
+        : null,
+
+      prisma.resourceRating.aggregate({
+        where: { resourceId: resource.id },
+        _avg: { rating: true },
+        _count: { rating: true },
+      }),
+    ]);
 
   res.json({
     success: true,
@@ -565,23 +867,48 @@ export const getResourceDetails = asyncHandler(async (req, res) => {
       isSaved: Boolean(savedRecord),
       isBookmarked: Boolean(bookmarkRecord),
       ratingSummary: {
-        average: Number((ratingStats._avg.rating || 0).toFixed(1)),
+        average: Number(
+          (ratingStats._avg.rating || 0).toFixed(1)
+        ),
         count: ratingStats._count.rating,
       },
     },
   });
 });
 
+// --------------------------------------------------
+// STREAM / DOWNLOAD RESOURCE
+// --------------------------------------------------
+
 export const streamResourceFile = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const shareToken = req.query.shareToken ? String(req.query.shareToken) : undefined;
+
+  const shareToken = req.query.shareToken
+    ? String(req.query.shareToken)
+    : undefined;
+
   const downloadMode = req.query.download === 'true';
 
-  const resource = await prisma.resource.findUnique({ where: { id: resourceId } });
-  await canUserAccessResource({ resource, user: req.user, shareToken });
+  const resource = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
 
-  if (downloadMode && !resource.allowDownload && (!req.user || resource.ownerId !== req.user.id)) {
-    throw new AppError('Owner has disabled downloads for this resource', 403, 'DOWNLOAD_DISABLED');
+  await canUserAccessResource({
+    resource,
+    user: req.user,
+    shareToken,
+  });
+
+  if (
+    downloadMode &&
+    !resource.allowDownload &&
+    (!req.user || resource.ownerId !== req.user.id)
+  ) {
+    throw new AppError(
+      'Owner has disabled downloads for this resource',
+      403,
+      'DOWNLOAD_DISABLED'
+    );
   }
 
   const obj = await readObjectInfoAndStream({
@@ -595,74 +922,144 @@ export const streamResourceFile = asyncHandler(async (req, res) => {
   }
 
   res.setHeader('Content-Type', resource.mimeType);
+
   res.setHeader(
     'Content-Disposition',
     `${downloadMode ? 'attachment' : 'inline'}; filename="${resource.originalFilename}"`
   );
+
   res.setHeader('Cache-Control', 'private, no-store');
+
   fs.createReadStream(obj.filePath).pipe(res);
 });
 
+// --------------------------------------------------
+// UPDATE RESOURCE DETAILS
+// --------------------------------------------------
+
 export const updateResource = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const existing = await prisma.resource.findUnique({ where: { id: resourceId } });
-  if (!existing || existing.ownerId !== req.user.id || existing.status === 'REMOVED') {
-    throw new AppError('Resource not found or unauthorized', 404, 'RESOURCE_NOT_FOUND');
+
+  const existing = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
+  if (
+    !existing ||
+    existing.ownerId !== req.user.id ||
+    existing.status === 'REMOVED'
+  ) {
+    throw new AppError(
+      'Resource not found or unauthorized',
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
   }
+
   const updated = await prisma.resource.update({
     where: { id: resourceId },
     data: req.body,
     include: resourceInclude,
   });
-  res.json({ success: true, data: { resource: updated } });
+
+  res.json({
+    success: true,
+    data: { resource: updated },
+  });
 });
+
+// --------------------------------------------------
+// UPDATE RESOURCE VISIBILITY
+// --------------------------------------------------
 
 export const updateVisibility = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const existing = await prisma.resource.findUnique({ where: { id: resourceId } });
-  if (!existing || existing.ownerId !== req.user.id || existing.status === 'REMOVED') {
-    throw new AppError('Resource not found or unauthorized', 404, 'RESOURCE_NOT_FOUND');
+
+  const existing = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
+  if (
+    !existing ||
+    existing.ownerId !== req.user.id ||
+    existing.status === 'REMOVED'
+  ) {
+    throw new AppError(
+      'Resource not found or unauthorized',
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
   }
-  if (req.body.visibility !== 'PRIVATE' && req.body.uploaderDeclaredOk === false) {
+
+  if (
+    req.body.visibility !== 'PRIVATE' &&
+    req.body.uploaderDeclaredOk === false
+  ) {
     throw new AppError(
       'You must confirm you have permission to share this material',
       400,
       'DECLARATION_REQUIRED'
     );
   }
+
   const updated = await prisma.resource.update({
     where: { id: resourceId },
     data: {
       visibility: req.body.visibility,
       ...(req.body.uploaderDeclaredOk !== undefined
-        ? { uploaderDeclaredOk: req.body.uploaderDeclaredOk }
+        ? {
+            uploaderDeclaredOk: req.body.uploaderDeclaredOk,
+          }
         : {}),
     },
     include: resourceInclude,
   });
-  res.json({ success: true, data: { resource: updated } });
+
+  res.json({
+    success: true,
+    data: { resource: updated },
+  });
 });
+
+// --------------------------------------------------
+// DELETE RESOURCE
+// --------------------------------------------------
 
 export const deleteResource = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const existing = await prisma.resource.findUnique({ where: { id: resourceId } });
+
+  const existing = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
   if (
     !existing ||
-    (existing.ownerId !== req.user.id && req.user.role !== 'SUPER_ADMIN')
+    (
+      existing.ownerId !== req.user.id &&
+      req.user.role !== 'SUPER_ADMIN'
+    )
   ) {
-    throw new AppError('Resource not found or unauthorized', 404, 'RESOURCE_NOT_FOUND');
+    throw new AppError(
+      'Resource not found or unauthorized',
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
   }
 
-  // Mark REMOVED to immediately revoke access for all saved references and share links
   await prisma.$transaction([
     prisma.resource.update({
       where: { id: resourceId },
-      data: { status: 'REMOVED', visibility: 'PRIVATE' },
+      data: {
+        status: 'REMOVED',
+        visibility: 'PRIVATE',
+      },
     }),
+
     prisma.shareLink.updateMany({
       where: { resourceId },
       data: { isActive: false },
     }),
+
     prisma.user.update({
       where: { id: existing.ownerId },
       data: {
@@ -675,27 +1072,60 @@ export const deleteResource = asyncHandler(async (req, res) => {
 
   await deleteObject(existing.storageKey).catch(() => {});
 
-  res.json({ success: true, message: 'Resource removed and access revoked' });
+  res.json({
+    success: true,
+    message: 'Resource removed and access revoked',
+  });
 });
+
+// --------------------------------------------------
+// SAVE RESOURCE TO NOTEBOOK
+// --------------------------------------------------
 
 export const saveResource = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const folderId = req.body.folderId ? Number.parseInt(req.body.folderId, 10) : null;
-  const shareToken = req.body.shareToken ? String(req.body.shareToken) : undefined;
 
-  const resource = await prisma.resource.findUnique({ where: { id: resourceId } });
-  await canUserAccessResource({ resource, user: req.user, shareToken });
+  const folderId = req.body.folderId
+    ? Number.parseInt(req.body.folderId, 10)
+    : null;
+
+  const shareToken = req.body.shareToken
+    ? String(req.body.shareToken)
+    : undefined;
+
+  const resource = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
+  await canUserAccessResource({
+    resource,
+    user: req.user,
+    shareToken,
+  });
 
   if (resource.ownerId === req.user.id) {
-    throw new AppError('You already own this resource in your personal notebook', 400, 'ALREADY_OWNER');
+    throw new AppError(
+      'You already own this resource in your personal notebook',
+      400,
+      'ALREADY_OWNER'
+    );
   }
 
   const existingSave = await prisma.savedResource.findUnique({
-    where: { userId_resourceId: { userId: req.user.id, resourceId } },
+    where: {
+      userId_resourceId: {
+        userId: req.user.id,
+        resourceId,
+      },
+    },
   });
 
   if (existingSave) {
-    return res.json({ success: true, data: { saved: existingSave }, message: 'Already saved' });
+    return res.json({
+      success: true,
+      data: { saved: existingSave },
+      message: 'Already saved',
+    });
   }
 
   const saved = await prisma.$transaction(async (tx) => {
@@ -707,48 +1137,100 @@ export const saveResource = asyncHandler(async (req, res) => {
         lastSeenVersion: resource.currentVersion,
       },
     });
+
     await tx.resource.update({
       where: { id: resourceId },
-      data: { saveCount: { increment: 1 } },
+      data: {
+        saveCount: { increment: 1 },
+      },
     });
+
     return record;
   });
 
-  res.status(201).json({ success: true, data: { saved } });
+  res.status(201).json({
+    success: true,
+    data: { saved },
+  });
 });
+
+// --------------------------------------------------
+// REMOVE SAVED RESOURCE
+// --------------------------------------------------
 
 export const unsaveResource = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
+
   const deleted = await prisma.savedResource.deleteMany({
-    where: { userId: req.user.id, resourceId },
+    where: {
+      userId: req.user.id,
+      resourceId,
+    },
   });
+
   if (deleted.count > 0) {
     await prisma.resource.updateMany({
-      where: { id: resourceId, saveCount: { gt: 0 } },
-      data: { saveCount: { decrement: 1 } },
+      where: {
+        id: resourceId,
+        saveCount: { gt: 0 },
+      },
+      data: {
+        saveCount: { decrement: 1 },
+      },
     });
   }
-  res.json({ success: true, message: 'Removed from your saved notebook references' });
+
+  res.json({
+    success: true,
+    message: 'Removed from your saved notebook references',
+  });
 });
+
+// --------------------------------------------------
+// CREATE SHARE LINK
+// --------------------------------------------------
 
 export const createShareLink = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const resource = await prisma.resource.findUnique({ where: { id: resourceId } });
-  if (!resource || resource.ownerId !== req.user.id || resource.status === 'REMOVED') {
-    throw new AppError('Resource not found or unauthorized', 404, 'RESOURCE_NOT_FOUND');
+
+  const resource = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
+  if (
+    !resource ||
+    resource.ownerId !== req.user.id ||
+    resource.status === 'REMOVED'
+  ) {
+    throw new AppError(
+      'Resource not found or unauthorized',
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
   }
 
-  const expiresInHours = Number.parseInt(req.body.expiresInHours, 10);
+  const expiresInHours = Number.parseInt(
+    req.body.expiresInHours,
+    10
+  );
+
   const expiresAt =
     !Number.isNaN(expiresInHours) && expiresInHours > 0
-      ? new Date(Date.now() + expiresInHours * 60 * 60 * 1000)
+      ? new Date(
+          Date.now() + expiresInHours * 60 * 60 * 1000
+        )
       : null;
 
   const token = generateRandomToken(16);
+
   const link = await prisma.$transaction(async (tx) => {
     if (resource.visibility === 'PRIVATE') {
-      await tx.resource.update({ where: { id: resourceId }, data: { visibility: 'LINK' } });
+      await tx.resource.update({
+        where: { id: resourceId },
+        data: { visibility: 'LINK' },
+      });
     }
+
     return tx.shareLink.create({
       data: {
         resourceId,
@@ -759,51 +1241,140 @@ export const createShareLink = asyncHandler(async (req, res) => {
     });
   });
 
-  res.status(201).json({ success: true, data: { shareLink: link } });
+  res.status(201).json({
+    success: true,
+    data: { shareLink: link },
+  });
 });
+
+// --------------------------------------------------
+// ACCESS RESOURCE THROUGH SHARE TOKEN
+// --------------------------------------------------
 
 export const accessByShareToken = asyncHandler(async (req, res) => {
   const token = req.params.token;
+
   const link = await prisma.shareLink.findUnique({
     where: { token },
-    include: { resource: { include: resourceInclude } },
+    include: {
+      resource: {
+        include: resourceInclude,
+      },
+    },
   });
-  if (!link || !link.isActive || (link.expiresAt && link.expiresAt < new Date())) {
-    throw new AppError('Share link is invalid or expired', 404, 'INVALID_SHARE_LINK');
+
+  if (
+    !link ||
+    !link.isActive ||
+    (link.expiresAt && link.expiresAt < new Date())
+  ) {
+    throw new AppError(
+      'Share link is invalid or expired',
+      404,
+      'INVALID_SHARE_LINK'
+    );
   }
-  await canUserAccessResource({ resource: link.resource, user: req.user, shareToken: token });
-  res.json({ success: true, data: { resource: link.resource, shareToken: token } });
+
+  await canUserAccessResource({
+    resource: link.resource,
+    user: req.user,
+    shareToken: token,
+  });
+
+  res.json({
+    success: true,
+    data: {
+      resource: link.resource,
+      shareToken: token,
+    },
+  });
 });
+
+// --------------------------------------------------
+// TOGGLE BOOKMARK
+// --------------------------------------------------
 
 export const toggleBookmark = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const resource = await prisma.resource.findUnique({ where: { id: resourceId } });
-  await canUserAccessResource({ resource, user: req.user });
+
+  const resource = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
+  await canUserAccessResource({
+    resource,
+    user: req.user,
+  });
 
   const existing = await prisma.bookmark.findUnique({
-    where: { userId_resourceId: { userId: req.user.id, resourceId } },
+    where: {
+      userId_resourceId: {
+        userId: req.user.id,
+        resourceId,
+      },
+    },
   });
+
   if (existing) {
-    await prisma.bookmark.delete({ where: { id: existing.id } });
-    return res.json({ success: true, data: { bookmarked: false } });
+    await prisma.bookmark.delete({
+      where: { id: existing.id },
+    });
+
+    return res.json({
+      success: true,
+      data: { bookmarked: false },
+    });
   }
-  await prisma.bookmark.create({ data: { userId: req.user.id, resourceId } });
-  return res.json({ success: true, data: { bookmarked: true } });
+
+  await prisma.bookmark.create({
+    data: {
+      userId: req.user.id,
+      resourceId,
+    },
+  });
+
+  return res.json({
+    success: true,
+    data: { bookmarked: true },
+  });
 });
+
+// --------------------------------------------------
+// LIST PAGE BOOKMARKS
+// --------------------------------------------------
 
 export const listPageBookmarks = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
+
   const pageBookmarks = await prisma.resourcePageBookmark.findMany({
-    where: { userId: req.user.id, resourceId },
+    where: {
+      userId: req.user.id,
+      resourceId,
+    },
     orderBy: { pageNumber: 'asc' },
   });
-  res.json({ success: true, data: { pageBookmarks } });
+
+  res.json({
+    success: true,
+    data: { pageBookmarks },
+  });
 });
+
+// --------------------------------------------------
+// ADD PAGE BOOKMARK
+// --------------------------------------------------
 
 export const addPageBookmark = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
-  const resource = await prisma.resource.findUnique({ where: { id: resourceId } });
-  await canUserAccessResource({ resource, user: req.user });
+
+  const resource = await prisma.resource.findUnique({
+    where: { id: resourceId },
+  });
+
+  await canUserAccessResource({
+    resource,
+    user: req.user,
+  });
 
   const bookmark = await prisma.resourcePageBookmark.create({
     data: {
@@ -813,13 +1384,26 @@ export const addPageBookmark = asyncHandler(async (req, res) => {
       note: req.body.note || null,
     },
   });
-  res.status(201).json({ success: true, data: { pageBookmark: bookmark } });
+
+  res.status(201).json({
+    success: true,
+    data: { pageBookmark: bookmark },
+  });
 });
+
+// --------------------------------------------------
+// DELETE PAGE BOOKMARK
+// --------------------------------------------------
 
 export const deletePageBookmark = asyncHandler(async (req, res) => {
   const bookmarkId = Number.parseInt(req.params.bookmarkId, 10);
+
   await prisma.resourcePageBookmark.deleteMany({
-    where: { id: bookmarkId, userId: req.user.id },
+    where: {
+      id: bookmarkId,
+      userId: req.user.id,
+    },
   });
+
   res.json({ success: true });
 });
