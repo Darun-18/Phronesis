@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { apiClient } from '../services/apiClient';
+import { apiClient } from '../api';
 
 export default function EmailVerificationPage() {
   const [searchParams] = useSearchParams();
