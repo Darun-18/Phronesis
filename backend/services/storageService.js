@@ -37,7 +37,8 @@ export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
 export const sanitizeFilename = (filename) => {
   const base = path
     .basename(String(filename || 'document'))
-    .replace(/[^a-zA-Z0-9._-]/g, '_');
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/^\.+/, '');
 
   return base.slice(0, 180) || 'document';
 };
@@ -55,7 +56,7 @@ export const validateFileMetadata = ({
     );
   }
 
-  const ext = path.extname(filename).replace('.', '').toLowerCase();
+  const ext = path.extname(filename).slice(1).toLowerCase();
 
   if (!ext || !ALLOWED_MIME_MAP[ext]) {
     throw new AppError(
@@ -81,10 +82,12 @@ export const validateFileMetadata = ({
     );
   }
 
+  const parsedSize = Number(fileSize);
+
   if (
-    !Number.isFinite(Number(fileSize)) ||
-    Number(fileSize) <= 0 ||
-    Number(fileSize) > MAX_FILE_SIZE_BYTES
+    !Number.isSafeInteger(parsedSize) ||
+    parsedSize <= 0 ||
+    parsedSize > MAX_FILE_SIZE_BYTES
   ) {
     throw new AppError(
       `File size must be between 1 byte and ${
@@ -102,15 +105,21 @@ export const validateFileMetadata = ({
 };
 
 export const generateStorageKey = (userId, safeFilename) => {
-  const unique = crypto.randomUUID();
+  if (!userId) {
+    throw new AppError(
+      'Invalid storage owner',
+      400,
+      'INVALID_STORAGE_OWNER'
+    );
+  }
 
-  return `resources/${userId}/${unique}-${sanitizeFilename(
+  return `resources/${userId}/${crypto.randomUUID()}-${sanitizeFilename(
     safeFilename
   )}`;
 };
 
 // Development malware scanning hook.
-// Replace with ClamAV or a cloud antivirus scanner before production.
+// Replace with a real antivirus scanner before production.
 export const scanFileHook = async ({ buffer, filename }) => {
   const eicar =
     'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
@@ -141,9 +150,11 @@ let s3Client = null;
 
 const isS3Configured = () =>
   env.storageProvider === 's3' &&
-  Boolean(env.s3Bucket) &&
-  Boolean(env.s3AccessKeyId) &&
-  Boolean(env.s3SecretAccessKey);
+  Boolean(
+    env.s3Bucket &&
+    env.s3AccessKeyId &&
+    env.s3SecretAccessKey
+  );
 
 const getS3Client = () => {
   if (!isS3Configured()) {
@@ -154,23 +165,21 @@ const getS3Client = () => {
     );
   }
 
-  if (s3Client) {
-    return s3Client;
+  if (!s3Client) {
+    s3Client = new S3Client({
+      region: env.s3Region,
+      ...(env.s3Endpoint ? { endpoint: env.s3Endpoint } : {}),
+      forcePathStyle: Boolean(env.s3Endpoint),
+      credentials: {
+        accessKeyId: env.s3AccessKeyId,
+        secretAccessKey: env.s3SecretAccessKey,
+      },
+    });
   }
-
-  s3Client = new S3Client({
-    region: env.s3Region,
-    ...(env.s3Endpoint ? { endpoint: env.s3Endpoint } : {}),
-    credentials: {
-      accessKeyId: env.s3AccessKeyId,
-      secretAccessKey: env.s3SecretAccessKey,
-    },
-  });
 
   return s3Client;
 };
 
-// Resolve local paths safely and prevent directory traversal.
 const resolveLocalPath = (storageKey) => {
   if (
     typeof storageKey !== 'string' ||
@@ -184,8 +193,22 @@ const resolveLocalPath = (storageKey) => {
     );
   }
 
+  const normalizedKey = storageKey.replace(/\\/g, '/');
+
+  if (
+    normalizedKey.split('/').some(
+      (part) => part === '..' || part === '.'
+    )
+  ) {
+    throw new AppError(
+      'Invalid storage key path',
+      400,
+      'INVALID_STORAGE_KEY'
+    );
+  }
+
   const storageRoot = path.resolve(env.localStorageDir);
-  const fullPath = path.resolve(storageRoot, storageKey);
+  const fullPath = path.resolve(storageRoot, normalizedKey);
   const relativePath = path.relative(storageRoot, fullPath);
 
   if (
@@ -240,11 +263,19 @@ export const saveLocalObject = async ({
   buffer,
   filename,
 }) => {
-  if (!Buffer.isBuffer(buffer)) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw new AppError(
-      'Invalid file buffer',
+      'Invalid or empty file buffer',
       400,
       'INVALID_FILE_BUFFER'
+    );
+  }
+
+  if (buffer.length > MAX_FILE_SIZE_BYTES) {
+    throw new AppError(
+      'File size exceeds the 50 MB limit',
+      400,
+      'FILE_TOO_LARGE'
     );
   }
 
@@ -256,7 +287,7 @@ export const saveLocalObject = async ({
     recursive: true,
   });
 
-  await fs.writeFile(targetPath, buffer);
+  await fs.writeFile(targetPath, buffer, { flag: 'w' });
 
   return {
     sha256Hash: computeBufferSha256(buffer),
@@ -305,12 +336,20 @@ export const readObjectInfoAndStream = async ({
       filePath: targetPath,
       size: stat.size,
     };
-  } catch {
-    throw new AppError(
-      'Stored file object not found',
-      404,
-      'FILE_OBJECT_MISSING'
-    );
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      throw new AppError(
+        'Stored file object not found',
+        404,
+        'FILE_OBJECT_MISSING'
+      );
+    }
+
+    if (error instanceof AppError) {
+      throw error;
+    }
+
+    throw error;
   }
 };
 
@@ -328,12 +367,16 @@ export const computeLocalFileHash = async (storageKey) => {
       sha256Hash: computeBufferSha256(buffer),
       fileSize: buffer.length,
     };
-  } catch {
-    throw new AppError(
-      'Stored file object not found',
-      404,
-      'FILE_OBJECT_MISSING'
-    );
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      throw new AppError(
+        'Stored file object not found',
+        404,
+        'FILE_OBJECT_MISSING'
+      );
+    }
+
+    throw error;
   }
 };
 

@@ -26,25 +26,30 @@ export const signAuthToken = (user) => {
   );
 };
 
+// Cookie configuration
+const getAuthCookieOptions = () => ({
+  httpOnly: true,
+  sameSite: env.nodeEnv === 'production' ? 'none' : 'lax',
+  secure: env.nodeEnv === 'production',
+  maxAge: 7 * 24 * 60 * 60 * 1000,
+  path: '/',
+});
+
 export const setAuthCookie = (res, token) => {
-  res.cookie(env.cookieName, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: env.nodeEnv === 'production',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-    path: '/',
-  });
+  res.cookie(
+    env.cookieName,
+    token,
+    getAuthCookieOptions()
+  );
 };
 
 export const clearAuthCookie = (res) => {
-  res.clearCookie(env.cookieName, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: env.nodeEnv === 'production',
-    path: '/',
-  });
+  const { maxAge, ...clearOptions } = getAuthCookieOptions();
+
+  res.clearCookie(env.cookieName, clearOptions);
 };
 
+// Extract JWT from cookie or Authorization header
 const extractToken = (req) => {
   if (req.cookies?.[env.cookieName]) {
     return req.cookies[env.cookieName];
@@ -142,7 +147,11 @@ export const requireAuth = (req, res, next) => {
 
     if (!req.user) {
       return next(
-        new AppError('Authentication required', 401, 'UNAUTHORIZED')
+        new AppError(
+          'Authentication required',
+          401,
+          'UNAUTHORIZED'
+        )
       );
     }
 
@@ -153,7 +162,11 @@ export const requireAuth = (req, res, next) => {
 export const requireRole = (...allowedRoles) => (req, _res, next) => {
   if (!req.user) {
     return next(
-      new AppError('Authentication required', 401, 'UNAUTHORIZED')
+      new AppError(
+        'Authentication required',
+        401,
+        'UNAUTHORIZED'
+      )
     );
   }
 

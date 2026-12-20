@@ -8,6 +8,610 @@ datasource db {
   shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
 }
 
+model User {
+  id                  Int                      @id @default(autoincrement())
+  name                String                   @db.VarChar(120)
+  email               String                   @unique
+  passwordHash        String                   @map("password_hash") @db.VarChar(255)
+  role                UserRole                 @default(STUDENT)
+  status              AccountStatus            @default(ACTIVE)
+  profileImage        String?                  @map("profile_image") @db.VarChar(500)
+  bio                 String?                  @db.Text
+  emailVerified       Boolean                  @default(false) @map("email_verified")
+  aiCredits           Int                      @default(10) @map("ai_credits")
+  storageUsedBytes    BigInt                   @default(0) @map("storage_used_bytes")
+  createdAt           DateTime                 @default(now()) @map("created_at")
+  updatedAt           DateTime                 @updatedAt @map("updated_at")
+  creditTransactions  AiCreditTransaction[]
+  aiUsages            AiUsage[]
+  bookmarks           Bookmark[]
+  memberships         CollegeMembership[]
+  comments            Comment[]
+  emailTokens         EmailVerificationToken[]
+  flashcards          Flashcard[]
+  folders             Folder[]
+  notifications       Notification[]
+  passwordResetTokens PasswordResetToken[]
+  paymentTransactions PaymentTransaction[]
+  reportsFiled        Report[]                 @relation("ReportReporter")
+  reportsReviewed     Report[]                 @relation("ReportReviewer")
+  pageBookmarks       ResourcePageBookmark[]
+  ratings             ResourceRating[]
+  resources           Resource[]               @relation("ResourceOwner")
+  savedResources      SavedResource[]
+  shareLinks          ShareLink[]
+  subscriptions       Subscription[]
+  activities          UserActivity[]
+
+  @@index([role])
+  @@index([status])
+  @@map("users")
+}
+
+model EmailVerificationToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  token     String    @unique @db.VarChar(128)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  token     String    @unique @db.VarChar(128)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model College {
+  id                 Int                 @id @default(autoincrement())
+  name               String              @unique @db.VarChar(200)
+  shortCode          String?             @map("short_code") @db.VarChar(32)
+  location           String?             @db.VarChar(200)
+  website            String?             @db.VarChar(255)
+  verificationStatus VerificationStatus  @default(VERIFIED) @map("verification_status")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  institutionType    String              @default("COLLEGE") @map("institution_type") @db.VarChar(32)
+  isActive           Boolean             @default(true) @map("is_active")
+  parentUniversityId Int?                @map("parent_university_id")
+  programmes         AcademicProgramme[]
+  memberships        CollegeMembership[]
+  parentUniversity   College?            @relation("UniversityColleges", fields: [parentUniversityId], references: [id])
+  affiliatedColleges College[]           @relation("UniversityColleges")
+  departments        Department[]
+  resources          Resource[]
+  syllabusVersions   SyllabusVersion[]
+
+  @@index([isActive])
+  @@index([parentUniversityId])
+  @@map("colleges")
+}
+
+model Department {
+  id          Int                 @id @default(autoincrement())
+  collegeId   Int                 @map("college_id")
+  name        String              @db.VarChar(160)
+  code        String?             @db.VarChar(32)
+  createdAt   DateTime            @default(now()) @map("created_at")
+  isActive    Boolean             @default(true) @map("is_active")
+  programmes  AcademicProgramme[]
+  memberships CollegeMembership[]
+  courses     Course[]
+  college     College             @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+
+  @@unique([collegeId, name])
+  @@index([collegeId])
+  @@map("departments")
+}
+
+model AcademicProgramme {
+  id               Int                 @id @default(autoincrement())
+  collegeId        Int                 @map("college_id")
+  departmentId     Int                 @map("department_id")
+  name             String              @db.VarChar(160)
+  degreeType       String              @map("degree_type") @db.VarChar(64)
+  durationYears    Int                 @default(4) @map("duration_years")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  isActive         Boolean             @default(true) @map("is_active")
+  college          College             @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  department       Department          @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  memberships      CollegeMembership[]
+  courses          Course[]
+  semesters        Semester[]
+  syllabusVersions SyllabusVersion[]
+
+  @@unique([collegeId, departmentId, name])
+  @@index([collegeId])
+  @@index([departmentId])
+  @@map("academic_programmes")
+}
+
+model Course {
+  id           Int                 @id @default(autoincrement())
+  departmentId Int                 @map("department_id")
+  programmeId  Int                 @map("programme_id")
+  name         String              @db.VarChar(160)
+  code         String?             @db.VarChar(32)
+  createdAt    DateTime            @default(now()) @map("created_at")
+  isActive     Boolean             @default(true) @map("is_active")
+  memberships  CollegeMembership[]
+  department   Department          @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  programme    AcademicProgramme   @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  subjects     Subject[]
+
+  @@unique([programmeId, name])
+  @@index([departmentId])
+  @@map("courses")
+}
+
+model CollegeMembership {
+  id                 Int                @id @default(autoincrement())
+  userId             Int                @map("user_id")
+  collegeId          Int                @map("college_id")
+  departmentId       Int?               @map("department_id")
+  programmeId        Int?               @map("programme_id")
+  currentSemester    Int                @default(1) @map("current_semester")
+  collegeEmail       String?            @map("college_email")
+  verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
+  isPrimary          Boolean            @default(true) @map("is_primary")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  courseId           Int?               @map("course_id")
+  college            College            @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  course             Course?            @relation(fields: [courseId], references: [id])
+  department         Department?        @relation(fields: [departmentId], references: [id])
+  programme          AcademicProgramme? @relation(fields: [programmeId], references: [id])
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, collegeId])
+  @@index([collegeId])
+  @@index([courseId], map: "college_memberships_course_id_fkey")
+  @@index([departmentId], map: "college_memberships_department_id_fkey")
+  @@index([programmeId], map: "college_memberships_programme_id_fkey")
+  @@map("college_memberships")
+}
+
+model Semester {
+  id          Int               @id @default(autoincrement())
+  programmeId Int               @map("programme_id")
+  number      Int
+  label       String            @db.VarChar(64)
+  isActive    Boolean           @default(true) @map("is_active")
+  programme   AcademicProgramme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  subjects    Subject[]
+
+  @@unique([programmeId, number])
+  @@map("semesters")
+}
+
+model SyllabusVersion {
+  id            Int               @id @default(autoincrement())
+  collegeId     Int               @map("college_id")
+  programmeId   Int               @map("programme_id")
+  effectiveYear Int               @map("effective_year")
+  title         String            @db.VarChar(120)
+  isActive      Boolean           @default(true) @map("is_active")
+  subjects      Subject[]
+  college       College           @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  programme     AcademicProgramme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+
+  @@unique([programmeId, effectiveYear])
+  @@index([collegeId], map: "syllabus_versions_college_id_fkey")
+  @@map("syllabus_versions")
+}
+
+model Subject {
+  id                Int              @id @default(autoincrement())
+  courseId          Int              @map("course_id")
+  semesterId        Int              @map("semester_id")
+  syllabusVersionId Int?             @map("syllabus_version_id")
+  name              String           @db.VarChar(160)
+  code              String?          @db.VarChar(32)
+  isActive          Boolean          @default(true) @map("is_active")
+  resources         Resource[]
+  units             SubjectUnit[]
+  course            Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  semester          Semester         @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  syllabusVersion   SyllabusVersion? @relation(fields: [syllabusVersionId], references: [id])
+
+  @@index([courseId, semesterId])
+  @@index([semesterId], map: "subjects_semester_id_fkey")
+  @@index([syllabusVersionId], map: "subjects_syllabus_version_id_fkey")
+  @@map("subjects")
+}
+
+model SubjectUnit {
+  id          Int        @id @default(autoincrement())
+  subjectId   Int        @map("subject_id")
+  unitNumber  Int        @map("unit_number")
+  title       String     @db.VarChar(200)
+  description String?    @db.Text
+  isActive    Boolean    @default(true) @map("is_active")
+  resources   Resource[]
+  subject     Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([subjectId, unitNumber])
+  @@map("subject_units")
+}
+
+model Folder {
+  id             Int             @id @default(autoincrement())
+  userId         Int             @map("user_id")
+  parentId       Int?            @map("parent_id")
+  name           String          @db.VarChar(120)
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  parent         Folder?         @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children       Folder[]        @relation("FolderHierarchy")
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resources      Resource[]
+  savedResources SavedResource[]
+
+  @@index([userId, parentId])
+  @@index([parentId], map: "folders_parent_id_fkey")
+  @@map("folders")
+}
+
+model Resource {
+  id                 Int                     @id @default(autoincrement())
+  ownerId            Int                     @map("owner_id")
+  folderId           Int?                    @map("folder_id")
+  collegeId          Int?                    @map("college_id")
+  subjectId          Int?                    @map("subject_id")
+  unitId             Int?                    @map("unit_id")
+  title              String                  @db.VarChar(200)
+  description        String?                 @db.Text
+  tags               String?                 @db.VarChar(300)
+  originalFilename   String                  @map("original_filename") @db.VarChar(255)
+  storageKey         String                  @map("storage_key") @db.VarChar(500)
+  fileType           FileType                @map("file_type")
+  mimeType           String                  @map("mime_type") @db.VarChar(120)
+  fileSize           BigInt                  @map("file_size")
+  sha256Hash         String?                 @map("sha256_hash") @db.VarChar(64)
+  visibility         Visibility              @default(PRIVATE)
+  status             ResourceStatus          @default(PENDING)
+  allowDownload      Boolean                 @default(true) @map("allow_download")
+  uploaderDeclaredOk Boolean                 @default(false) @map("uploader_declared_ok")
+  currentVersion     Int                     @default(1) @map("current_version")
+  viewCount          Int                     @default(0) @map("view_count")
+  saveCount          Int                     @default(0) @map("save_count")
+  createdAt          DateTime                @default(now()) @map("created_at")
+  updatedAt          DateTime                @updatedAt @map("updated_at")
+  aiUsages           AiUsage[]
+  bookmarks          Bookmark[]
+  comments           Comment[]
+  processingJobs     DocumentProcessingJob[]
+  flashcards         Flashcard[]
+  reports            Report[]
+  pageBookmarks      ResourcePageBookmark[]
+  ratings            ResourceRating[]
+  versions           ResourceVersion[]
+  college            College?                @relation(fields: [collegeId], references: [id])
+  folder             Folder?                 @relation(fields: [folderId], references: [id])
+  owner              User                    @relation("ResourceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  subject            Subject?                @relation(fields: [subjectId], references: [id])
+  unit               SubjectUnit?            @relation(fields: [unitId], references: [id])
+  savedBy            SavedResource[]
+  shareLinks         ShareLink[]
+  activities         UserActivity[]
+
+  @@index([ownerId])
+  @@index([visibility, status])
+  @@index([collegeId, subjectId, unitId])
+  @@index([sha256Hash])
+  @@index([folderId], map: "resources_folder_id_fkey")
+  @@index([subjectId], map: "resources_subject_id_fkey")
+  @@index([unitId], map: "resources_unit_id_fkey")
+  @@map("resources")
+}
+
+model ResourceVersion {
+  id             Int                     @id @default(autoincrement())
+  resourceId     Int                     @map("resource_id")
+  versionNumber  Int                     @map("version_number")
+  storageKey     String                  @map("storage_key") @db.VarChar(500)
+  fileSize       BigInt                  @map("file_size")
+  sha256Hash     String?                 @map("sha256_hash") @db.VarChar(64)
+  changeNote     String?                 @map("change_note") @db.VarChar(300)
+  uploadedAt     DateTime                @default(now()) @map("uploaded_at")
+  processingJobs DocumentProcessingJob[]
+  resource       Resource                @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([resourceId, versionNumber])
+  @@map("resource_versions")
+}
+
+model SavedResource {
+  id              Int      @id @default(autoincrement())
+  userId          Int      @map("user_id")
+  resourceId      Int      @map("resource_id")
+  folderId        Int?     @map("folder_id")
+  lastSeenVersion Int      @default(1) @map("last_seen_version")
+  savedAt         DateTime @default(now()) @map("saved_at")
+  folder          Folder?  @relation(fields: [folderId], references: [id])
+  resource        Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, resourceId])
+  @@index([userId])
+  @@index([resourceId])
+  @@index([folderId], map: "saved_resources_folder_id_fkey")
+  @@map("saved_resources")
+}
+
+model ShareLink {
+  id         Int       @id @default(autoincrement())
+  resourceId Int       @map("resource_id")
+  createdBy  Int       @map("created_by")
+  token      String    @unique @db.VarChar(64)
+  expiresAt  DateTime? @map("expires_at")
+  isActive   Boolean   @default(true) @map("is_active")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  creator    User      @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  resource   Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId])
+  @@index([createdBy], map: "share_links_created_by_fkey")
+  @@map("share_links")
+}
+
+model Bookmark {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  resourceId Int      @map("resource_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, resourceId])
+  @@index([resourceId], map: "bookmarks_resource_id_fkey")
+  @@map("bookmarks")
+}
+
+model ResourcePageBookmark {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  resourceId Int      @map("resource_id")
+  pageNumber Int      @map("page_number")
+  note       String?  @db.VarChar(500)
+  createdAt  DateTime @default(now()) @map("created_at")
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, resourceId])
+  @@index([resourceId], map: "resource_page_bookmarks_resource_id_fkey")
+  @@map("resource_page_bookmarks")
+}
+
+model Comment {
+  id         Int       @id @default(autoincrement())
+  resourceId Int       @map("resource_id")
+  userId     Int       @map("user_id")
+  parentId   Int?      @map("parent_id")
+  body       String    @db.Text
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  parent     Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies    Comment[] @relation("CommentReplies")
+  resource   Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId])
+  @@index([parentId], map: "comments_parent_id_fkey")
+  @@index([userId], map: "comments_user_id_fkey")
+  @@map("comments")
+}
+
+model ResourceRating {
+  id         Int      @id @default(autoincrement())
+  resourceId Int      @map("resource_id")
+  userId     Int      @map("user_id")
+  rating     Int
+  helpful    Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, resourceId])
+  @@index([resourceId], map: "resource_ratings_resource_id_fkey")
+  @@map("resource_ratings")
+}
+
+model Report {
+  id             Int          @id @default(autoincrement())
+  resourceId     Int          @map("resource_id")
+  reporterId     Int          @map("reporter_id")
+  reason         ReportReason
+  details        String?      @db.Text
+  status         ReportStatus @default(OPEN)
+  reviewedBy     Int?         @map("reviewed_by")
+  resolutionNote String?      @map("resolution_note") @db.Text
+  createdAt      DateTime     @default(now()) @map("created_at")
+  resolvedAt     DateTime?    @map("resolved_at")
+  reporter       User         @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  resource       Resource     @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  reviewer       User?        @relation("ReportReviewer", fields: [reviewedBy], references: [id])
+
+  @@index([status])
+  @@index([resourceId])
+  @@index([reporterId], map: "reports_reporter_id_fkey")
+  @@index([reviewedBy], map: "reports_reviewed_by_fkey")
+  @@map("reports")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  type      String   @db.VarChar(64)
+  title     String   @db.VarChar(180)
+  message   String   @db.Text
+  link      String?  @db.VarChar(255)
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model UserActivity {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  resourceId Int?      @map("resource_id")
+  action     String    @db.VarChar(64)
+  details    String?   @db.VarChar(300)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  resource   Resource? @relation(fields: [resourceId], references: [id])
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([resourceId], map: "user_activity_resource_id_fkey")
+  @@map("user_activity")
+}
+
+model Plan {
+  id             Int                  @id @default(autoincrement())
+  name           String               @db.VarChar(80)
+  slug           String               @unique @db.VarChar(64)
+  priceInr       Int                  @default(0) @map("price_inr")
+  monthlyCredits Int                  @default(10) @map("monthly_credits")
+  storageLimitMb Int                  @default(250) @map("storage_limit_mb")
+  featuresJson   Json                 @map("features_json")
+  isActive       Boolean              @default(true) @map("is_active")
+  createdAt      DateTime             @default(now()) @map("created_at")
+  updatedAt      DateTime             @updatedAt @map("updated_at")
+  payments       PaymentTransaction[]
+  subscriptions  Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id               Int                @id @default(autoincrement())
+  userId           Int                @map("user_id")
+  planId           Int                @map("plan_id")
+  status           SubscriptionStatus @default(ACTIVE)
+  startDate        DateTime           @default(now()) @map("start_date")
+  endDate          DateTime?          @map("end_date")
+  paymentReference String?            @map("payment_reference") @db.VarChar(160)
+  createdAt        DateTime           @default(now()) @map("created_at")
+  plan             Plan               @relation(fields: [planId], references: [id])
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([planId], map: "subscriptions_plan_id_fkey")
+  @@map("subscriptions")
+}
+
+model AiUsage {
+  id            Int             @id @default(autoincrement())
+  userId        Int             @map("user_id")
+  resourceId    Int?            @map("resource_id")
+  operationType AiOperationType @map("operation_type")
+  inputTokens   Int             @default(0) @map("input_tokens")
+  outputTokens  Int             @default(0) @map("output_tokens")
+  creditsUsed   Int             @default(0) @map("credits_used")
+  estimatedCost Decimal         @default(0.000000) @map("estimated_cost") @db.Decimal(10, 6)
+  status        String          @db.VarChar(32)
+  createdAt     DateTime        @default(now()) @map("created_at")
+  resource      Resource?       @relation(fields: [resourceId], references: [id])
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([resourceId], map: "ai_usage_resource_id_fkey")
+  @@map("ai_usage")
+}
+
+model AiCreditTransaction {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  delta        Int
+  balanceAfter Int      @map("balance_after")
+  reason       String   @db.VarChar(160)
+  referenceId  String?  @map("reference_id") @db.VarChar(120)
+  createdAt    DateTime @default(now()) @map("created_at")
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("ai_credit_transactions")
+}
+
+model PaymentTransaction {
+  id                Int           @id @default(autoincrement())
+  userId            Int           @map("user_id")
+  planId            Int           @map("plan_id")
+  razorpayOrderId   String        @unique @map("razorpay_order_id") @db.VarChar(120)
+  razorpayPaymentId String?       @map("razorpay_payment_id") @db.VarChar(120)
+  amountInr         Int           @map("amount_inr")
+  currency          String        @default("INR") @db.VarChar(8)
+  status            PaymentStatus @default(CREATED)
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+  plan              Plan          @relation(fields: [planId], references: [id])
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([planId], map: "payment_transactions_plan_id_fkey")
+  @@map("payment_transactions")
+}
+
+model DocumentProcessingJob {
+  id           Int                 @id @default(autoincrement())
+  resourceId   Int                 @map("resource_id")
+  versionId    Int?                @map("version_id")
+  status       ProcessingJobStatus @default(QUEUED)
+  chunkCount   Int                 @default(0) @map("chunk_count")
+  errorMessage String?             @map("error_message") @db.Text
+  createdAt    DateTime            @default(now()) @map("created_at")
+  completedAt  DateTime?           @map("completed_at")
+  attemptCount Int                 @default(0) @map("attempt_count")
+  startedAt    DateTime?           @map("started_at")
+  nextRetryAt  DateTime?           @map("next_retry_at")
+  resource     Resource            @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  version      ResourceVersion?    @relation(fields: [versionId], references: [id])
+
+  @@index([resourceId])
+  @@index([status, nextRetryAt])
+  @@index([versionId], map: "document_processing_jobs_version_id_fkey")
+  @@map("document_processing_jobs")
+}
+
+model Flashcard {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  resourceId Int?      @map("resource_id")
+  question   String    @db.Text
+  answer     String    @db.Text
+  mastered   Boolean   @default(false)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  resource   Resource? @relation(fields: [resourceId], references: [id])
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([resourceId], map: "flashcards_resource_id_fkey")
+  @@map("flashcards")
+}
+
+model PlatformSetting {
+  id         Int      @id @default(autoincrement())
+  settingKey String   @unique @map("setting_key") @db.VarChar(100)
+  settingVal String   @map("setting_val") @db.Text
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
 enum UserRole {
   STUDENT
   MODERATOR
@@ -96,611 +700,4 @@ enum ProcessingJobStatus {
   PROCESSING
   COMPLETED
   FAILED
-}
-
-model User {
-  id                     Int                     @id @default(autoincrement())
-  name                   String                  @db.VarChar(120)
-  email                  String                  @unique @db.VarChar(191)
-  passwordHash           String                  @map("password_hash") @db.VarChar(255)
-  role                   UserRole                @default(STUDENT)
-  status                 AccountStatus           @default(ACTIVE)
-  profileImage           String?                 @map("profile_image") @db.VarChar(500)
-  bio                    String?                 @db.Text
-  emailVerified          Boolean                 @default(false) @map("email_verified")
-  aiCredits              Int                     @default(10) @map("ai_credits")
-  storageUsedBytes       BigInt                  @default(0) @map("storage_used_bytes")
-  createdAt              DateTime                @default(now()) @map("created_at")
-  updatedAt              DateTime                @updatedAt @map("updated_at")
-
-  emailTokens            EmailVerificationToken[]
-  passwordResetTokens    PasswordResetToken[]
-  memberships            CollegeMembership[]
-  folders                Folder[]
-  resources              Resource[]              @relation("ResourceOwner")
-  savedResources         SavedResource[]
-  shareLinks             ShareLink[]
-  bookmarks              Bookmark[]
-  pageBookmarks          ResourcePageBookmark[]
-  comments               Comment[]
-  ratings                ResourceRating[]
-  reportsFiled           Report[]                @relation("ReportReporter")
-  reportsReviewed        Report[]                @relation("ReportReviewer")
-  notifications          Notification[]
-  activities             UserActivity[]
-  subscriptions          Subscription[]
-  aiUsages               AiUsage[]
-  creditTransactions     AiCreditTransaction[]
-  paymentTransactions    PaymentTransaction[]
-  flashcards             Flashcard[]
-
-  @@index([role])
-  @@index([status])
-  @@map("users")
-}
-
-model EmailVerificationToken {
-  id        Int       @id @default(autoincrement())
-  userId    Int       @map("user_id")
-  token     String    @unique @db.VarChar(128)
-  expiresAt DateTime  @map("expires_at")
-  usedAt    DateTime? @map("used_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("email_verification_tokens")
-}
-
-model PasswordResetToken {
-  id        Int       @id @default(autoincrement())
-  userId    Int       @map("user_id")
-  token     String    @unique @db.VarChar(128)
-  expiresAt DateTime  @map("expires_at")
-  usedAt    DateTime? @map("used_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("password_reset_tokens")
-}
-
-model College {
-  id                 Int                  @id @default(autoincrement())
-  name               String               @unique @db.VarChar(200)
-  shortCode          String?              @map("short_code") @db.VarChar(32)
-  institutionType    String               @default("COLLEGE") @map("institution_type") @db.VarChar(32)
-  parentUniversityId Int?                 @map("parent_university_id")
-  location           String?              @db.VarChar(200)
-  website            String?              @db.VarChar(255)
-  verificationStatus VerificationStatus   @default(VERIFIED) @map("verification_status")
-  isActive           Boolean              @default(true) @map("is_active")
-  createdAt          DateTime             @default(now()) @map("created_at")
-
-  parentUniversity   College?             @relation("UniversityColleges", fields: [parentUniversityId], references: [id], onDelete: SetNull)
-  affiliatedColleges College[]            @relation("UniversityColleges")
-  departments        Department[]
-  programmes         AcademicProgramme[]
-  memberships        CollegeMembership[]
-  syllabusVersions   SyllabusVersion[]
-  resources          Resource[]
-
-  @@index([isActive])
-  @@index([parentUniversityId])
-  @@map("colleges")
-}
-
-model Department {
-  id         Int                 @id @default(autoincrement())
-  collegeId  Int                 @map("college_id")
-  name       String              @db.VarChar(160)
-  code       String?             @db.VarChar(32)
-  isActive   Boolean             @default(true) @map("is_active")
-  createdAt  DateTime            @default(now()) @map("created_at")
-
-  college     College             @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  programmes  AcademicProgramme[]
-  courses     Course[]
-  memberships CollegeMembership[]
-
-  @@unique([collegeId, name])
-  @@index([collegeId])
-  @@map("departments")
-}
-
-model AcademicProgramme {
-  id            Int                 @id @default(autoincrement())
-  collegeId     Int                 @map("college_id")
-  departmentId  Int                 @map("department_id")
-  name          String              @db.VarChar(160)
-  degreeType    String              @map("degree_type") @db.VarChar(64)
-  durationYears Int                 @default(4) @map("duration_years")
-  isActive      Boolean             @default(true) @map("is_active")
-  createdAt     DateTime            @default(now()) @map("created_at")
-
-  college          College             @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  department       Department          @relation(fields: [departmentId], references: [id], onDelete: Cascade)
-  courses          Course[]
-  semesters        Semester[]
-  syllabusVersions SyllabusVersion[]
-  memberships      CollegeMembership[]
-
-  @@unique([collegeId, departmentId, name])
-  @@index([collegeId])
-  @@index([departmentId])
-  @@map("academic_programmes")
-}
-
-model Course {
-  id           Int       @id @default(autoincrement())
-  departmentId Int       @map("department_id")
-  programmeId  Int       @map("programme_id")
-  name         String    @db.VarChar(160)
-  code         String?   @db.VarChar(32)
-  isActive     Boolean   @default(true) @map("is_active")
-  createdAt    DateTime  @default(now()) @map("created_at")
-
-  department  Department          @relation(fields: [departmentId], references: [id], onDelete: Cascade)
-  programme   AcademicProgramme   @relation(fields: [programmeId], references: [id], onDelete: Cascade)
-  subjects    Subject[]
-  memberships CollegeMembership[]
-
-  @@unique([programmeId, name])
-  @@index([departmentId])
-  @@map("courses")
-}
-
-model CollegeMembership {
-  id                 Int                @id @default(autoincrement())
-  userId             Int                @map("user_id")
-  collegeId          Int                @map("college_id")
-  departmentId       Int?               @map("department_id")
-  programmeId        Int?               @map("programme_id")
-  courseId           Int?               @map("course_id")
-  currentSemester    Int                @default(1) @map("current_semester")
-  collegeEmail       String?            @map("college_email") @db.VarChar(191)
-  verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
-  isPrimary          Boolean            @default(true) @map("is_primary")
-  createdAt          DateTime           @default(now()) @map("created_at")
-  updatedAt          DateTime           @updatedAt @map("updated_at")
-
-  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  college    College            @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  department Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  programme  AcademicProgramme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
-  course     Course?            @relation(fields: [courseId], references: [id], onDelete: SetNull)
-
-  @@unique([userId, collegeId])
-  @@index([collegeId])
-  @@map("college_memberships")
-}
-
-model Semester {
-  id          Int               @id @default(autoincrement())
-  programmeId Int               @map("programme_id")
-  number      Int
-  label       String            @db.VarChar(64)
-  isActive    Boolean           @default(true) @map("is_active")
-
-  programme AcademicProgramme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
-  subjects  Subject[]
-
-  @@unique([programmeId, number])
-  @@map("semesters")
-}
-
-model SyllabusVersion {
-  id            Int               @id @default(autoincrement())
-  collegeId     Int               @map("college_id")
-  programmeId   Int               @map("programme_id")
-  effectiveYear Int               @map("effective_year")
-  title         String            @db.VarChar(120)
-  isActive      Boolean           @default(true) @map("is_active")
-
-  college   College           @relation(fields: [collegeId], references: [id], onDelete: Cascade)
-  programme AcademicProgramme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
-  subjects  Subject[]
-
-  @@unique([programmeId, effectiveYear])
-  @@map("syllabus_versions")
-}
-
-model Subject {
-  id                Int              @id @default(autoincrement())
-  courseId          Int              @map("course_id")
-  semesterId        Int              @map("semester_id")
-  syllabusVersionId Int?             @map("syllabus_version_id")
-  name              String           @db.VarChar(160)
-  code              String?          @db.VarChar(32)
-  isActive          Boolean          @default(true) @map("is_active")
-
-  course          Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  semester        Semester         @relation(fields: [semesterId], references: [id], onDelete: Cascade)
-  syllabusVersion SyllabusVersion? @relation(fields: [syllabusVersionId], references: [id], onDelete: SetNull)
-  units           SubjectUnit[]
-  resources       Resource[]
-
-  @@index([courseId, semesterId])
-  @@map("subjects")
-}
-
-model SubjectUnit {
-  id          Int        @id @default(autoincrement())
-  subjectId   Int        @map("subject_id")
-  unitNumber  Int        @map("unit_number")
-  title       String     @db.VarChar(200)
-  description String?    @db.Text
-  isActive    Boolean    @default(true) @map("is_active")
-
-  subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  resources Resource[]
-
-  @@unique([subjectId, unitNumber])
-  @@map("subject_units")
-}
-
-model Folder {
-  id        Int      @id @default(autoincrement())
-  userId    Int      @map("user_id")
-  parentId  Int?     @map("parent_id")
-  name      String   @db.VarChar(120)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent         Folder?         @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
-  children       Folder[]        @relation("FolderHierarchy")
-  resources      Resource[]
-  savedResources SavedResource[]
-
-  @@index([userId, parentId])
-  @@map("folders")
-}
-
-model Resource {
-  id                 Int            @id @default(autoincrement())
-  ownerId            Int            @map("owner_id")
-  folderId           Int?           @map("folder_id")
-  collegeId          Int?           @map("college_id")
-  subjectId          Int?           @map("subject_id")
-  unitId             Int?           @map("unit_id")
-  title              String         @db.VarChar(200)
-  description        String?        @db.Text
-  tags               String?        @db.VarChar(300)
-  originalFilename   String         @map("original_filename") @db.VarChar(255)
-  storageKey         String         @map("storage_key") @db.VarChar(500)
-  fileType           FileType       @map("file_type")
-  mimeType           String         @map("mime_type") @db.VarChar(120)
-  fileSize           BigInt         @map("file_size")
-  sha256Hash         String?        @map("sha256_hash") @db.VarChar(64)
-  visibility         Visibility     @default(PRIVATE)
-  status             ResourceStatus @default(PENDING)
-  allowDownload      Boolean        @default(true) @map("allow_download")
-  uploaderDeclaredOk Boolean        @default(false) @map("uploader_declared_ok")
-  currentVersion     Int            @default(1) @map("current_version")
-  viewCount          Int            @default(0) @map("view_count")
-  saveCount          Int            @default(0) @map("save_count")
-  createdAt          DateTime       @default(now()) @map("created_at")
-  updatedAt          DateTime       @updatedAt @map("updated_at")
-
-  owner          User                   @relation("ResourceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  folder         Folder?                @relation(fields: [folderId], references: [id], onDelete: SetNull)
-  college        College?               @relation(fields: [collegeId], references: [id], onDelete: SetNull)
-  subject        Subject?               @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  unit           SubjectUnit?           @relation(fields: [unitId], references: [id], onDelete: SetNull)
-  versions       ResourceVersion[]
-  savedBy        SavedResource[]
-  shareLinks     ShareLink[]
-  bookmarks      Bookmark[]
-  pageBookmarks  ResourcePageBookmark[]
-  comments       Comment[]
-  ratings        ResourceRating[]
-  reports        Report[]
-  activities     UserActivity[]
-  aiUsages       AiUsage[]
-  processingJobs DocumentProcessingJob[]
-  flashcards     Flashcard[]
-
-  @@index([ownerId])
-  @@index([visibility, status])
-  @@index([collegeId, subjectId, unitId])
-  @@index([sha256Hash])
-  @@map("resources")
-}
-
-model ResourceVersion {
-  id            Int      @id @default(autoincrement())
-  resourceId    Int      @map("resource_id")
-  versionNumber Int      @map("version_number")
-  storageKey    String   @map("storage_key") @db.VarChar(500)
-  fileSize      BigInt   @map("file_size")
-  sha256Hash    String?  @map("sha256_hash") @db.VarChar(64)
-  changeNote    String?  @map("change_note") @db.VarChar(300)
-  uploadedAt    DateTime @default(now()) @map("uploaded_at")
-
-  resource       Resource                @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  processingJobs DocumentProcessingJob[]
-
-  @@unique([resourceId, versionNumber])
-  @@map("resource_versions")
-}
-
-model SavedResource {
-  id              Int      @id @default(autoincrement())
-  userId          Int      @map("user_id")
-  resourceId      Int      @map("resource_id")
-  folderId        Int?     @map("folder_id")
-  lastSeenVersion Int      @default(1) @map("last_seen_version")
-  savedAt         DateTime @default(now()) @map("saved_at")
-
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  folder   Folder?  @relation(fields: [folderId], references: [id], onDelete: SetNull)
-
-  @@unique([userId, resourceId])
-  @@index([userId])
-  @@index([resourceId])
-  @@map("saved_resources")
-}
-
-model ShareLink {
-  id         Int       @id @default(autoincrement())
-  resourceId Int       @map("resource_id")
-  createdBy  Int       @map("created_by")
-  token      String    @unique @db.VarChar(64)
-  expiresAt  DateTime? @map("expires_at")
-  isActive   Boolean   @default(true) @map("is_active")
-  createdAt  DateTime  @default(now()) @map("created_at")
-
-  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  creator  User     @relation(fields: [createdBy], references: [id], onDelete: Cascade)
-
-  @@index([resourceId])
-  @@map("share_links")
-}
-
-model Bookmark {
-  id         Int      @id @default(autoincrement())
-  userId     Int      @map("user_id")
-  resourceId Int      @map("resource_id")
-  createdAt  DateTime @default(now()) @map("created_at")
-
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, resourceId])
-  @@map("bookmarks")
-}
-
-model ResourcePageBookmark {
-  id         Int      @id @default(autoincrement())
-  userId     Int      @map("user_id")
-  resourceId Int      @map("resource_id")
-  pageNumber Int      @map("page_number")
-  note       String?  @db.VarChar(500)
-  createdAt  DateTime @default(now()) @map("created_at")
-
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-
-  @@index([userId, resourceId])
-  @@map("resource_page_bookmarks")
-}
-
-model Comment {
-  id         Int      @id @default(autoincrement())
-  resourceId Int      @map("resource_id")
-  userId     Int      @map("user_id")
-  parentId   Int?     @map("parent_id")
-  body       String   @db.Text
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
-
-  resource Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent   Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
-  replies  Comment[] @relation("CommentReplies")
-
-  @@index([resourceId])
-  @@map("comments")
-}
-
-model ResourceRating {
-  id         Int      @id @default(autoincrement())
-  resourceId Int      @map("resource_id")
-  userId     Int      @map("user_id")
-  rating     Int
-  helpful    Boolean  @default(true)
-  createdAt  DateTime @default(now()) @map("created_at")
-
-  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, resourceId])
-  @@map("resource_ratings")
-}
-
-model Report {
-  id             Int          @id @default(autoincrement())
-  resourceId     Int          @map("resource_id")
-  reporterId     Int          @map("reporter_id")
-  reason         ReportReason
-  details        String?      @db.Text
-  status         ReportStatus @default(OPEN)
-  reviewedBy     Int?         @map("reviewed_by")
-  resolutionNote String?      @map("resolution_note") @db.Text
-  createdAt      DateTime     @default(now()) @map("created_at")
-  resolvedAt     DateTime?    @map("resolved_at")
-
-  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  reporter User     @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
-  reviewer User?    @relation("ReportReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
-
-  @@index([status])
-  @@index([resourceId])
-  @@map("reports")
-}
-
-model Notification {
-  id        Int      @id @default(autoincrement())
-  userId    Int      @map("user_id")
-  type      String   @db.VarChar(64)
-  title     String   @db.VarChar(180)
-  message   String   @db.Text
-  link      String?  @db.VarChar(255)
-  isRead    Boolean  @default(false) @map("is_read")
-  createdAt DateTime @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, isRead])
-  @@map("notifications")
-}
-
-model UserActivity {
-  id         Int      @id @default(autoincrement())
-  userId     Int      @map("user_id")
-  resourceId Int?     @map("resource_id")
-  action     String   @db.VarChar(64)
-  details    String?  @db.VarChar(300)
-  createdAt  DateTime @default(now()) @map("created_at")
-
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resource Resource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
-
-  @@index([userId, createdAt])
-  @@map("user_activity")
-}
-
-model Plan {
-  id             Int      @id @default(autoincrement())
-  name           String   @db.VarChar(80)
-  slug           String   @unique @db.VarChar(64)
-  priceInr       Int      @default(0) @map("price_inr")
-  monthlyCredits Int      @default(10) @map("monthly_credits")
-  storageLimitMb Int      @default(250) @map("storage_limit_mb")
-  featuresJson   Json     @map("features_json")
-  isActive       Boolean  @default(true) @map("is_active")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-
-  subscriptions Subscription[]
-  payments      PaymentTransaction[]
-
-  @@map("plans")
-}
-
-model Subscription {
-  id               Int                @id @default(autoincrement())
-  userId           Int                @map("user_id")
-  planId           Int                @map("plan_id")
-  status           SubscriptionStatus @default(ACTIVE)
-  startDate        DateTime           @default(now()) @map("start_date")
-  endDate          DateTime?          @map("end_date")
-  paymentReference String?            @map("payment_reference") @db.VarChar(160)
-  createdAt        DateTime           @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
-
-  @@index([userId, status])
-  @@map("subscriptions")
-}
-
-model AiUsage {
-  id            Int             @id @default(autoincrement())
-  userId        Int             @map("user_id")
-  resourceId    Int?            @map("resource_id")
-  operationType AiOperationType @map("operation_type")
-  inputTokens   Int             @default(0) @map("input_tokens")
-  outputTokens  Int             @default(0) @map("output_tokens")
-  creditsUsed   Int             @default(0) @map("credits_used")
-  estimatedCost Decimal         @default(0) @map("estimated_cost") @db.Decimal(10, 6)
-  status        String          @db.VarChar(32)
-  createdAt     DateTime        @default(now()) @map("created_at")
-
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resource Resource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
-
-  @@index([userId, createdAt])
-  @@map("ai_usage")
-}
-
-model AiCreditTransaction {
-  id           Int      @id @default(autoincrement())
-  userId       Int      @map("user_id")
-  delta        Int
-  balanceAfter Int      @map("balance_after")
-  reason       String   @db.VarChar(160)
-  referenceId  String?  @map("reference_id") @db.VarChar(120)
-  createdAt    DateTime @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, createdAt])
-  @@map("ai_credit_transactions")
-}
-
-model PaymentTransaction {
-  id                Int           @id @default(autoincrement())
-  userId            Int           @map("user_id")
-  planId            Int           @map("plan_id")
-  razorpayOrderId   String        @unique @map("razorpay_order_id") @db.VarChar(120)
-  razorpayPaymentId String?       @map("razorpay_payment_id") @db.VarChar(120)
-  amountInr         Int           @map("amount_inr")
-  currency          String        @default("INR") @db.VarChar(8)
-  status            PaymentStatus @default(CREATED)
-  createdAt         DateTime      @default(now()) @map("created_at")
-  updatedAt         DateTime      @updatedAt @map("updated_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
-
-  @@index([userId])
-  @@map("payment_transactions")
-}
-
-model DocumentProcessingJob {
-  id           Int                 @id @default(autoincrement())
-  resourceId   Int                 @map("resource_id")
-  versionId    Int?                @map("version_id")
-  status       ProcessingJobStatus @default(QUEUED)
-  chunkCount   Int                 @default(0) @map("chunk_count")
-  errorMessage String?             @map("error_message") @db.Text
-  createdAt    DateTime            @default(now()) @map("created_at")
-  completedAt  DateTime?           @map("completed_at")
-
-  resource Resource         @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  version  ResourceVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
-  attemptCount Int       @default(0) @map("attempt_count")
-  startedAt    DateTime? @map("started_at")
-  @@index([resourceId])
-  @@map("document_processing_jobs")
-}
-
-model Flashcard {
-  id         Int      @id @default(autoincrement())
-  userId     Int      @map("user_id")
-  resourceId Int?     @map("resource_id")
-  question   String   @db.Text
-  answer     String   @db.Text
-  mastered   Boolean  @default(false)
-  createdAt  DateTime @default(now()) @map("created_at")
-
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resource Resource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
-
-  @@index([userId])
-  @@map("flashcards")
-}
-
-model PlatformSetting {
-  id          Int      @id @default(autoincrement())
-  settingKey  String   @unique @map("setting_key") @db.VarChar(100)
-  settingVal  String   @map("setting_val") @db.Text
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  @@map("platform_settings")
 }

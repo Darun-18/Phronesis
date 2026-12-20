@@ -1,4 +1,6 @@
+
 import fs from 'node:fs/promises';
+
 import { prisma } from '../config/prisma.js';
 import { env } from '../config/env.js';
 import { readObjectInfoAndStream } from './storageService.js';
@@ -7,33 +9,41 @@ const POLL_INTERVAL_MS = 5000;
 const MAX_PDF_SIZE = 50 * 1024 * 1024;
 const MAX_ATTEMPTS = 3;
 const STALE_JOB_MS = 2 * 60 * 1000;
+const RETRY_DELAY_MS = 15000;
 
 let workerStarted = false;
 let stopping = false;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 async function recoverInterruptedJobs() {
+  const staleBefore = new Date(Date.now() - STALE_JOB_MS);
+
   await prisma.documentProcessingJob.updateMany({
     where: {
       status: 'PROCESSING',
+      startedAt: { lt: staleBefore },
       attemptCount: { lt: MAX_ATTEMPTS },
     },
     data: {
       status: 'QUEUED',
       startedAt: null,
-      errorMessage: 'Recovered after server restart.',
+      nextRetryAt: new Date(),
+      errorMessage: 'Recovered after interrupted processing.',
     },
   });
 
   await prisma.documentProcessingJob.updateMany({
     where: {
       status: 'PROCESSING',
+      startedAt: { lt: staleBefore },
       attemptCount: { gte: MAX_ATTEMPTS },
     },
     data: {
       status: 'FAILED',
       startedAt: null,
+      nextRetryAt: null,
       completedAt: new Date(),
       errorMessage: 'Maximum processing attempts reached.',
     },
@@ -41,10 +51,16 @@ async function recoverInterruptedJobs() {
 }
 
 async function claimNextJob() {
+  const now = new Date();
+
   const candidate = await prisma.documentProcessingJob.findFirst({
     where: {
       status: 'QUEUED',
       attemptCount: { lt: MAX_ATTEMPTS },
+      OR: [
+        { nextRetryAt: null },
+        { nextRetryAt: { lte: now } },
+      ],
     },
     orderBy: { createdAt: 'asc' },
   });
@@ -56,11 +72,16 @@ async function claimNextJob() {
       id: candidate.id,
       status: 'QUEUED',
       attemptCount: { lt: MAX_ATTEMPTS },
+      OR: [
+        { nextRetryAt: null },
+        { nextRetryAt: { lte: now } },
+      ],
     },
     data: {
       status: 'PROCESSING',
-      startedAt: new Date(),
+      startedAt: now,
       attemptCount: { increment: 1 },
+      nextRetryAt: null,
       errorMessage: null,
     },
   });
@@ -93,10 +114,14 @@ async function getPdfBuffer(resource, version) {
     });
 
     if (!response.ok) {
-      throw new Error(`Storage download failed: HTTP ${response.status}`);
+      throw new Error(
+        `Storage download failed: HTTP ${response.status}`
+      );
     }
 
-    const contentLength = Number(response.headers.get('content-length') || 0);
+    const contentLength = Number(
+      response.headers.get('content-length') || 0
+    );
 
     if (contentLength > MAX_PDF_SIZE) {
       throw new Error('PDF exceeds the 50 MB processing limit.');
@@ -119,6 +144,10 @@ async function getPdfBuffer(resource, version) {
 }
 
 async function sendForIndexing(job, buffer) {
+  if (!env.aiServiceSecret) {
+    throw new Error('AI service shared secret is not configured.');
+  }
+
   const baseUrl = env.aiServiceUrl.replace(/\/+$/, '');
 
   const response = await fetch(`${baseUrl}/index`, {
@@ -139,7 +168,9 @@ async function sendForIndexing(job, buffer) {
 
   if (!response.ok) {
     throw new Error(
-      result.detail || result.message || `AI indexing failed: HTTP ${response.status}`
+      result.detail ||
+      result.message ||
+      `AI indexing failed: HTTP ${response.status}`
     );
   }
 
@@ -148,7 +179,9 @@ async function sendForIndexing(job, buffer) {
     !Number.isInteger(result.chunk_count) ||
     result.chunk_count < 1
   ) {
-    throw new Error('AI service returned an invalid indexing result.');
+    throw new Error(
+      'AI service returned an invalid indexing result.'
+    );
   }
 
   return result;
@@ -157,7 +190,9 @@ async function sendForIndexing(job, buffer) {
 async function processJob(job) {
   try {
     if (!job?.resource) {
-      throw new Error('Resource associated with processing job was not found.');
+      throw new Error(
+        'Resource associated with processing job was not found.'
+      );
     }
 
     if (job.resource.fileType !== 'PDF') {
@@ -174,6 +209,7 @@ async function processJob(job) {
         chunkCount: result.chunk_count,
         errorMessage: null,
         startedAt: null,
+        nextRetryAt: null,
         completedAt: new Date(),
       },
     });
@@ -191,6 +227,9 @@ async function processJob(job) {
         status: retry ? 'QUEUED' : 'FAILED',
         errorMessage: message,
         startedAt: null,
+        nextRetryAt: retry
+          ? new Date(Date.now() + RETRY_DELAY_MS)
+          : null,
         completedAt: retry ? null : new Date(),
       },
     });
@@ -214,7 +253,10 @@ export function startDocumentProcessingWorker() {
     try {
       await recoverInterruptedJobs();
     } catch (error) {
-      console.error('[Phronesis Worker] Recovery failed:', error);
+      console.error(
+        '[Phronesis Worker] Recovery failed:',
+        error
+      );
     }
 
     while (!stopping) {
@@ -227,7 +269,11 @@ export function startDocumentProcessingWorker() {
           await sleep(POLL_INTERVAL_MS);
         }
       } catch (error) {
-        console.error('[Phronesis Worker] Polling error:', error);
+        console.error(
+          '[Phronesis Worker] Polling error:',
+          error
+        );
+
         await sleep(POLL_INTERVAL_MS);
       }
     }

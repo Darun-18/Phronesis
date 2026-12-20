@@ -81,10 +81,8 @@ export const env = {
   // AI service
   aiServiceUrl:
     process.env.AI_SERVICE_URL || 'http://localhost:8000',
-
-  aiServiceSecret:
-    process.env.AI_SERVICE_SHARED_SECRET ||
-    (isProduction ? '' : 'dev-ai-shared-secret'),
+aiServiceSecret:
+  process.env.AI_SERVICE_SHARED_SECRET || '',
 
   // Razorpay payments
   razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
