@@ -14,7 +14,7 @@ from app.document_classifier import classify_document
 
 app = FastAPI(
     title="Phronesis AI Service",
-    version="1.1.0",
+    version="1.2.0",
 )
 
 
@@ -71,12 +71,12 @@ class QuizRequest(BaseDocRequest):
     count: int = Field(default=5, ge=1, le=20)
 
 
-class FlashcardsRequest(BaseModel):
+class FlashcardsRequest(BaseDocRequest):
     count: int = Field(default=8, ge=1, le=30)
 
 
 # --------------------------------------------------
-# DOCUMENT INDEX CHECK
+# DOCUMENT INDEXING / RETRIEVAL
 # --------------------------------------------------
 
 def _ensure_indexed(req: BaseDocRequest):
@@ -100,20 +100,33 @@ def _ensure_indexed(req: BaseDocRequest):
                 detail="No readable text could be extracted from this PDF",
             )
 
-        index_chunks(
-            req.resource_id,
-            req.version,
-            chunks,
-        )
+        try:
+            index_chunks(
+                req.resource_id,
+                req.version,
+                chunks,
+                require_persistent=True,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Document indexing failed. Check Zilliz Cloud connectivity.",
+            ) from exc
 
         return chunks
 
-    chunks = retrieve_relevant_chunks(
-        req.resource_id,
-        req.version,
-        "",
-        top_k=12,
-    )
+    try:
+        chunks = retrieve_relevant_chunks(
+            req.resource_id,
+            req.version,
+            "",
+            top_k=12,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Document retrieval failed. Check Zilliz Cloud connectivity.",
+        ) from exc
 
     if not chunks:
         raise HTTPException(
@@ -167,6 +180,7 @@ def index_pdf(
             "version": req.version,
             "chunk_count": chunk_count,
             "indexed": True,
+            "vector_database": "Zilliz Cloud",
         }
 
     except HTTPException:
@@ -195,6 +209,7 @@ def health():
             os.getenv("ZILLIZ_URI", "").strip()
             and os.getenv("ZILLIZ_TOKEN", "").strip()
         ),
+        "vector_database": "Zilliz Cloud (Milvus)",
     }
 
 
@@ -211,12 +226,18 @@ def ask_pdf(
 
     _ensure_indexed(req)
 
-    relevant = retrieve_relevant_chunks(
-        req.resource_id,
-        req.version,
-        req.question,
-        top_k=5,
-    )
+    try:
+        relevant = retrieve_relevant_chunks(
+            req.resource_id,
+            req.version,
+            req.question,
+            top_k=5,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve document context from Zilliz.",
+        ) from exc
 
     if not relevant:
         raise HTTPException(
@@ -392,11 +413,54 @@ def generate_flashcards(
 ):
     _verify_secret(x_ai_service_secret)
 
-    # This endpoint needs document identification and indexing.
-    raise HTTPException(
-        status_code=400,
-        detail="Document resource_id and version are required.",
+    chunks = _ensure_indexed(req)[:12]
+    context, _ = build_context_and_sources(chunks)
+
+    prompt = f"""
+Generate {req.count} concise academic revision flashcards.
+
+Use only the supplied PDF excerpts.
+Do not invent information.
+
+Return valid JSON:
+{{
+  "flashcards": [
+    {{
+      "question": "Question",
+      "answer": "Answer"
+    }}
+  ]
+}}
+
+PDF excerpts:
+{context}
+"""
+
+    gen = generate_with_gemini(
+        prompt,
+        expect_json=True,
     )
+
+    result = gen["result"]
+
+    if not isinstance(result, dict):
+        raise HTTPException(
+            status_code=502,
+            detail="AI returned an invalid flashcard response",
+        )
+
+    flashcards = result.get("flashcards", [])
+
+    if not isinstance(flashcards, list):
+        raise HTTPException(
+            status_code=502,
+            detail="AI returned an invalid flashcard list",
+        )
+
+    return {
+        "flashcards": flashcards,
+        "usage": gen["usage"],
+    }
 
 
 # --------------------------------------------------
