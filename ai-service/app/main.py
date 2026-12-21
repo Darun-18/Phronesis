@@ -71,7 +71,7 @@ class QuizRequest(BaseDocRequest):
     count: int = Field(default=5, ge=1, le=20)
 
 
-class FlashcardsRequest(BaseDocRequest):
+class FlashcardsRequest(BaseModel):
     count: int = Field(default=8, ge=1, le=30)
 
 
@@ -175,7 +175,7 @@ def index_pdf(
     except Exception as exc:
         raise HTTPException(
             status_code=503,
-            detail="Persistent document indexing failed. Check Qdrant configuration.",
+            detail="Persistent document indexing failed. Check Zilliz configuration.",
         ) from exc
 
 
@@ -191,8 +191,9 @@ def health():
         "gemini_configured": bool(
             os.getenv("GEMINI_API_KEY", "").strip()
         ),
-        "qdrant_configured": bool(
-            os.getenv("QDRANT_URL", "").strip()
+        "zilliz_configured": bool(
+            os.getenv("ZILLIZ_URI", "").strip()
+            and os.getenv("ZILLIZ_TOKEN", "").strip()
         ),
     }
 
@@ -391,53 +392,11 @@ def generate_flashcards(
 ):
     _verify_secret(x_ai_service_secret)
 
-    chunks = _ensure_indexed(req)[:12]
-    context, _ = build_context_and_sources(chunks)
-
-    prompt = f"""
-Generate {req.count} concise academic revision flashcards.
-
-Use only the supplied PDF excerpts.
-
-Return valid JSON:
-{{
-  "flashcards": [
-    {{
-      "question": "Question",
-      "answer": "Answer"
-    }}
-  ]
-}}
-
-PDF excerpts:
-{context}
-"""
-
-    gen = generate_with_gemini(
-        prompt,
-        expect_json=True,
+    # This endpoint needs document identification and indexing.
+    raise HTTPException(
+        status_code=400,
+        detail="Document resource_id and version are required.",
     )
-
-    result = gen["result"]
-
-    if not isinstance(result, dict):
-        raise HTTPException(
-            status_code=502,
-            detail="AI returned an invalid flashcard response",
-        )
-
-    flashcards = result.get("flashcards", [])
-
-    if not isinstance(flashcards, list):
-        raise HTTPException(
-            status_code=502,
-            detail="AI returned an invalid flashcard list",
-        )
-
-    return {
-        "flashcards": flashcards,
-        "usage": gen["usage"],
-    }
 
 
 # --------------------------------------------------
