@@ -1,4 +1,3 @@
-
 import fs from 'node:fs/promises';
 
 import { prisma } from '../config/prisma.js';
@@ -97,6 +96,8 @@ async function claimNextJob() {
   });
 }
 
+// DOWNLOAD PDF FROM SUPABASE, S3 OR LOCAL STORAGE
+
 async function getPdfBuffer(resource, version) {
   const storageKey = version?.storageKey || resource.storageKey;
 
@@ -108,7 +109,16 @@ async function getPdfBuffer(resource, version) {
 
   let buffer;
 
-  if (object.provider === 's3') {
+  if (
+    object.provider === 's3' ||
+    object.provider === 'supabase'
+  ) {
+    if (!object.signedUrl) {
+      throw new Error(
+        `${object.provider} did not return a signed download URL.`
+      );
+    }
+
     const response = await fetch(object.signedUrl, {
       signal: AbortSignal.timeout(60000),
     });
@@ -124,12 +134,24 @@ async function getPdfBuffer(resource, version) {
     );
 
     if (contentLength > MAX_PDF_SIZE) {
-      throw new Error('PDF exceeds the 50 MB processing limit.');
+      throw new Error(
+        'PDF exceeds the 50 MB processing limit.'
+      );
     }
 
     buffer = Buffer.from(await response.arrayBuffer());
-  } else {
+  } else if (object.provider === 'local') {
+    if (!object.filePath) {
+      throw new Error(
+        'Local storage did not return a valid file path.'
+      );
+    }
+
     buffer = await fs.readFile(object.filePath);
+  } else {
+    throw new Error(
+      `Unsupported storage provider: ${object.provider}`
+    );
   }
 
   if (!buffer.length) {
@@ -137,7 +159,9 @@ async function getPdfBuffer(resource, version) {
   }
 
   if (buffer.length > MAX_PDF_SIZE) {
-    throw new Error('PDF exceeds the 50 MB processing limit.');
+    throw new Error(
+      'PDF exceeds the 50 MB processing limit.'
+    );
   }
 
   return buffer;
@@ -145,7 +169,9 @@ async function getPdfBuffer(resource, version) {
 
 async function sendForIndexing(job, buffer) {
   if (!env.aiServiceSecret) {
-    throw new Error('AI service shared secret is not configured.');
+    throw new Error(
+      'AI service shared secret is not configured.'
+    );
   }
 
   const baseUrl = env.aiServiceUrl.replace(/\/+$/, '');
@@ -196,10 +222,16 @@ async function processJob(job) {
     }
 
     if (job.resource.fileType !== 'PDF') {
-      throw new Error('Only PDF documents can be indexed.');
+      throw new Error(
+        'Only PDF documents can be indexed.'
+      );
     }
 
-    const buffer = await getPdfBuffer(job.resource, job.version);
+    const buffer = await getPdfBuffer(
+      job.resource,
+      job.version
+    );
+
     const result = await sendForIndexing(job, buffer);
 
     await prisma.documentProcessingJob.update({
@@ -218,7 +250,10 @@ async function processJob(job) {
       `[Phronesis Worker] Indexed resource ${job.resourceId}, version ${job.version?.versionNumber || 1}, chunks ${result.chunk_count}`
     );
   } catch (error) {
-    const message = String(error?.message || error).slice(0, 5000);
+    const message = String(
+      error?.message || error
+    ).slice(0, 5000);
+
     const retry = job.attemptCount < MAX_ATTEMPTS;
 
     await prisma.documentProcessingJob.update({
@@ -279,6 +314,7 @@ export function startDocumentProcessingWorker() {
     }
 
     workerStarted = false;
+
     console.info('[Phronesis Worker] Stopped.');
   })();
 }

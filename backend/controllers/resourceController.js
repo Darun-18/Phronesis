@@ -1,4 +1,3 @@
-
 import fs from 'node:fs';
 import { prisma } from '../config/prisma.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
@@ -47,9 +46,7 @@ const resourceInclude = {
   },
 };
 
-// --------------------------------------------------
 // INITIAL RESOURCE UPLOAD
-// --------------------------------------------------
 
 export const initUpload = asyncHandler(async (req, res) => {
   const {
@@ -163,9 +160,7 @@ export const initUpload = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // LOCAL FILE UPLOAD
-// --------------------------------------------------
 
 export const localUpload = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -208,6 +203,7 @@ export const localUpload = asyncHandler(async (req, res) => {
     storageKey: targetKey,
     buffer,
     filename: resource.originalFilename,
+    mimeType: resource.mimeType || 'application/octet-stream',
   });
 
   res.json({
@@ -219,9 +215,7 @@ export const localUpload = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // COMPLETE INITIAL UPLOAD
-// --------------------------------------------------
 
 export const completeUpload = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -238,16 +232,31 @@ export const completeUpload = asyncHandler(async (req, res) => {
     );
   }
 
-  let sha256Hash = req.body.sha256Hash || null;
-  let actualSize = Number(resource.fileSize);
+  if (resource.status !== 'PENDING') {
+    throw new AppError(
+      'This upload has already been completed',
+      400,
+      'UPLOAD_ALREADY_COMPLETED'
+    );
+  }
 
-  const localInfo = await computeLocalFileHash(
-    resource.storageKey
-  ).catch(() => null);
+  const storedInfo = await computeLocalFileHash(resource.storageKey);
 
-  if (localInfo) {
-    sha256Hash = localInfo.sha256Hash;
-    actualSize = localInfo.fileSize;
+  const sha256Hash =
+    storedInfo?.sha256Hash || req.body.sha256Hash || null;
+
+  const actualSize =
+    storedInfo?.fileSize ?? Number(resource.fileSize);
+
+  if (
+    storedInfo &&
+    storedInfo.fileSize !== Number(resource.fileSize)
+  ) {
+    throw new AppError(
+      'Uploaded file size does not match the expected size',
+      400,
+      'FILE_SIZE_MISMATCH'
+    );
   }
 
   const duplicateMatch = sha256Hash
@@ -309,7 +318,6 @@ export const completeUpload = asyncHandler(async (req, res) => {
       },
     });
 
-    // Queue PDF indexing.
     if (
       resource.fileType === 'PDF' &&
       req.body.enableAiIndexing
@@ -340,9 +348,7 @@ export const completeUpload = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // UPLOAD NEW RESOURCE VERSION
-// --------------------------------------------------
 
 export const uploadNewVersion = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -397,9 +403,7 @@ export const uploadNewVersion = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // COMPLETE NEW VERSION + QUEUE PDF INDEXING
-// --------------------------------------------------
 
 export const completeNewVersion = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -433,15 +437,24 @@ export const completeNewVersion = asyncHandler(async (req, res) => {
     );
   }
 
-  const localInfo = await computeLocalFileHash(
-    versionStorageKey
-  ).catch(() => null);
+  const storedInfo = await computeLocalFileHash(versionStorageKey);
 
   const actualSize =
-    localInfo?.fileSize ||
-    Number(fileSize || existing.fileSize);
+    storedInfo?.fileSize ?? Number(fileSize || existing.fileSize);
 
-  const sha256Hash = localInfo?.sha256Hash || null;
+  if (
+    storedInfo &&
+    Number(fileSize) &&
+    storedInfo.fileSize !== Number(fileSize)
+  ) {
+    throw new AppError(
+      'Uploaded file size does not match the expected size',
+      400,
+      'FILE_SIZE_MISMATCH'
+    );
+  }
+
+  const sha256Hash = storedInfo?.sha256Hash || null;
   const nextVersion = existing.currentVersion + 1;
 
   const { updatedResource, saversCount } =
@@ -469,7 +482,6 @@ export const completeNewVersion = asyncHandler(async (req, res) => {
         include: resourceInclude,
       });
 
-      // Every new PDF version receives a separate indexing job.
       if (existing.fileType === 'PDF') {
         await tx.documentProcessingJob.create({
           data: {
@@ -516,10 +528,7 @@ export const completeNewVersion = asyncHandler(async (req, res) => {
     },
   });
 });
-
-// --------------------------------------------------
 // LIST MY RESOURCES
-// --------------------------------------------------
 
 export const listMyResources = asyncHandler(async (req, res) => {
   const {
@@ -642,9 +651,7 @@ export const listMyResources = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // SHARED LIBRARY
-// --------------------------------------------------
 
 export const listSharedLibrary = asyncHandler(async (req, res) => {
   const {
@@ -785,9 +792,7 @@ export const listSharedLibrary = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // RESOURCE DETAILS
-// --------------------------------------------------
 
 export const getResourceDetails = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -876,9 +881,7 @@ export const getResourceDetails = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // STREAM / DOWNLOAD RESOURCE
-// --------------------------------------------------
 
 export const streamResourceFile = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -917,7 +920,10 @@ export const streamResourceFile = asyncHandler(async (req, res) => {
     filename: resource.originalFilename,
   });
 
-  if (obj.provider === 's3') {
+  if (
+    obj.provider === 's3' ||
+    obj.provider === 'supabase'
+  ) {
     return res.redirect(obj.signedUrl);
   }
 
@@ -933,9 +939,7 @@ export const streamResourceFile = asyncHandler(async (req, res) => {
   fs.createReadStream(obj.filePath).pipe(res);
 });
 
-// --------------------------------------------------
 // UPDATE RESOURCE DETAILS
-// --------------------------------------------------
 
 export const updateResource = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -968,9 +972,7 @@ export const updateResource = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // UPDATE RESOURCE VISIBILITY
-// --------------------------------------------------
 
 export const updateVisibility = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -1020,10 +1022,7 @@ export const updateVisibility = asyncHandler(async (req, res) => {
     data: { resource: updated },
   });
 });
-
-// --------------------------------------------------
 // DELETE RESOURCE
-// --------------------------------------------------
 
 export const deleteResource = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -1078,9 +1077,7 @@ export const deleteResource = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // SAVE RESOURCE TO NOTEBOOK
-// --------------------------------------------------
 
 export const saveResource = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -1154,9 +1151,7 @@ export const saveResource = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // REMOVE SAVED RESOURCE
-// --------------------------------------------------
 
 export const unsaveResource = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -1186,9 +1181,7 @@ export const unsaveResource = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // CREATE SHARE LINK
-// --------------------------------------------------
 
 export const createShareLink = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -1247,9 +1240,7 @@ export const createShareLink = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // ACCESS RESOURCE THROUGH SHARE TOKEN
-// --------------------------------------------------
 
 export const accessByShareToken = asyncHandler(async (req, res) => {
   const token = req.params.token;
@@ -1290,9 +1281,7 @@ export const accessByShareToken = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // TOGGLE BOOKMARK
-// --------------------------------------------------
 
 export const toggleBookmark = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -1339,9 +1328,7 @@ export const toggleBookmark = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // LIST PAGE BOOKMARKS
-// --------------------------------------------------
 
 export const listPageBookmarks = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -1360,9 +1347,7 @@ export const listPageBookmarks = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // ADD PAGE BOOKMARK
-// --------------------------------------------------
 
 export const addPageBookmark = asyncHandler(async (req, res) => {
   const resourceId = Number.parseInt(req.params.id, 10);
@@ -1391,9 +1376,7 @@ export const addPageBookmark = asyncHandler(async (req, res) => {
   });
 });
 
-// --------------------------------------------------
 // DELETE PAGE BOOKMARK
-// --------------------------------------------------
 
 export const deletePageBookmark = asyncHandler(async (req, res) => {
   const bookmarkId = Number.parseInt(req.params.bookmarkId, 10);

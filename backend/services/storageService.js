@@ -1,4 +1,3 @@
-
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -11,6 +10,7 @@ import {
 } from '@aws-sdk/client-s3';
 
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createClient } from '@supabase/supabase-js';
 
 import { env } from '../config/env.js';
 import { AppError } from '../utils/errors.js';
@@ -146,14 +146,29 @@ export const scanFileHook = async ({ buffer, filename }) => {
   };
 };
 
+// --------------------------------------------------
+// PROVIDER CONFIGURATION
+// --------------------------------------------------
+
 let s3Client = null;
+let supabaseClient = null;
+
+const getStorageProvider = () =>
+  String(env.storageProvider || 'local').toLowerCase();
 
 const isS3Configured = () =>
-  env.storageProvider === 's3' &&
+  getStorageProvider() === 's3' &&
   Boolean(
     env.s3Bucket &&
     env.s3AccessKeyId &&
     env.s3SecretAccessKey
+  );
+
+const isSupabaseConfigured = () =>
+  getStorageProvider() === 'supabase' &&
+  Boolean(
+    process.env.SUPABASE_URL?.trim() &&
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   );
 
 const getS3Client = () => {
@@ -179,6 +194,38 @@ const getS3Client = () => {
 
   return s3Client;
 };
+
+const getSupabaseClient = () => {
+  if (!isSupabaseConfigured()) {
+    throw new AppError(
+      'Supabase Storage is not configured correctly',
+      500,
+      'SUPABASE_NOT_CONFIGURED'
+    );
+  }
+
+  if (!supabaseClient) {
+    supabaseClient = createClient(
+      process.env.SUPABASE_URL.trim(),
+      process.env.SUPABASE_SERVICE_ROLE_KEY.trim(),
+      {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      }
+    );
+  }
+
+  return supabaseClient;
+};
+
+const getSupabaseBucket = () =>
+  process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'phronesis-files';
+
+// --------------------------------------------------
+// LOCAL PATH VALIDATION
+// --------------------------------------------------
 
 const resolveLocalPath = (storageKey) => {
   if (
@@ -226,11 +273,23 @@ const resolveLocalPath = (storageKey) => {
   return fullPath;
 };
 
+// --------------------------------------------------
+// SIGNED UPLOAD TARGET
+// --------------------------------------------------
+
 export const getSignedUploadTarget = async ({
   resourceId,
   storageKey,
   mimeType,
 }) => {
+  if (isSupabaseConfigured()) {
+    return {
+      provider: 'local',
+      method: 'PUT',
+      uploadUrl: `/api/resources/local-upload/${resourceId}`,
+    };
+  }
+
   if (isS3Configured()) {
     const command = new PutObjectCommand({
       Bucket: env.s3Bucket,
@@ -251,6 +310,14 @@ export const getSignedUploadTarget = async ({
     };
   }
 
+  if (getStorageProvider() !== 'local') {
+    throw new AppError(
+      'Selected storage provider is not configured',
+      500,
+      'STORAGE_PROVIDER_NOT_CONFIGURED'
+    );
+  }
+
   return {
     provider: 'local',
     method: 'PUT',
@@ -258,10 +325,15 @@ export const getSignedUploadTarget = async ({
   };
 };
 
+// --------------------------------------------------
+// SAVE FILE BUFFER
+// --------------------------------------------------
+
 export const saveLocalObject = async ({
   storageKey,
   buffer,
   filename,
+  mimeType = 'application/octet-stream',
 }) => {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw new AppError(
@@ -281,6 +353,58 @@ export const saveLocalObject = async ({
 
   await scanFileHook({ buffer, filename });
 
+  const sha256Hash = computeBufferSha256(buffer);
+
+  // Supabase Storage
+  if (isSupabaseConfigured()) {
+    const { error } = await getSupabaseClient()
+      .storage
+      .from(getSupabaseBucket())
+      .upload(storageKey, buffer, {
+        contentType: mimeType,
+        upsert: true,
+      });
+
+    if (error) {
+      throw new AppError(
+        `Supabase file upload failed: ${error.message}`,
+        502,
+        'SUPABASE_UPLOAD_FAILED'
+      );
+    }
+
+    return {
+      sha256Hash,
+      fileSize: buffer.length,
+    };
+  }
+
+  // S3 Storage
+  if (isS3Configured()) {
+    await getS3Client().send(
+      new PutObjectCommand({
+        Bucket: env.s3Bucket,
+        Key: storageKey,
+        Body: buffer,
+        ContentType: mimeType,
+      })
+    );
+
+    return {
+      sha256Hash,
+      fileSize: buffer.length,
+    };
+  }
+
+  // Local filesystem
+  if (getStorageProvider() !== 'local') {
+    throw new AppError(
+      'Selected storage provider is not configured',
+      500,
+      'STORAGE_PROVIDER_NOT_CONFIGURED'
+    );
+  }
+
   const targetPath = resolveLocalPath(storageKey);
 
   await fs.mkdir(path.dirname(targetPath), {
@@ -290,16 +414,55 @@ export const saveLocalObject = async ({
   await fs.writeFile(targetPath, buffer, { flag: 'w' });
 
   return {
-    sha256Hash: computeBufferSha256(buffer),
+    sha256Hash,
     fileSize: buffer.length,
   };
 };
+
+// --------------------------------------------------
+// READ FILE / SIGNED DOWNLOAD URL
+// --------------------------------------------------
 
 export const readObjectInfoAndStream = async ({
   storageKey,
   mimeType,
   filename,
 }) => {
+  // Supabase Storage
+  if (isSupabaseConfigured()) {
+    const { data, error } = await getSupabaseClient()
+      .storage
+      .from(getSupabaseBucket())
+      .createSignedUrl(storageKey, 300, {
+        download: sanitizeFilename(filename),
+      });
+
+    if (error) {
+      if (
+        error.message?.toLowerCase().includes('not found') ||
+        error.message?.toLowerCase().includes('object')
+      ) {
+        throw new AppError(
+          'Stored file object not found in Supabase',
+          404,
+          'FILE_OBJECT_MISSING'
+        );
+      }
+
+      throw new AppError(
+        `Supabase file access failed: ${error.message}`,
+        502,
+        'SUPABASE_READ_FAILED'
+      );
+    }
+
+    return {
+      provider: 'supabase',
+      signedUrl: data.signedUrl,
+    };
+  }
+
+  // S3 Storage
   if (isS3Configured()) {
     const command = new GetObjectCommand({
       Bucket: env.s3Bucket,
@@ -320,6 +483,15 @@ export const readObjectInfoAndStream = async ({
       provider: 's3',
       signedUrl,
     };
+  }
+
+  // Local filesystem
+  if (getStorageProvider() !== 'local') {
+    throw new AppError(
+      'Selected storage provider is not configured',
+      500,
+      'STORAGE_PROVIDER_NOT_CONFIGURED'
+    );
   }
 
   const targetPath = resolveLocalPath(storageKey);
@@ -345,17 +517,68 @@ export const readObjectInfoAndStream = async ({
       );
     }
 
-    if (error instanceof AppError) {
-      throw error;
-    }
-
     throw error;
   }
 };
 
+// --------------------------------------------------
+// FILE HASH
+// --------------------------------------------------
+
 export const computeLocalFileHash = async (storageKey) => {
+  // Supabase Storage
+  if (isSupabaseConfigured()) {
+    const { data, error } = await getSupabaseClient()
+      .storage
+      .from(getSupabaseBucket())
+      .download(storageKey);
+
+    if (error) {
+      throw new AppError(
+        `Supabase file download failed: ${error.message}`,
+        502,
+        'SUPABASE_DOWNLOAD_FAILED'
+      );
+    }
+
+    const buffer = Buffer.from(await data.arrayBuffer());
+
+    return {
+      sha256Hash: computeBufferSha256(buffer),
+      fileSize: buffer.length,
+    };
+  }
+
+  // S3
   if (isS3Configured()) {
-    return null;
+    const response = await getS3Client().send(
+      new GetObjectCommand({
+        Bucket: env.s3Bucket,
+        Key: storageKey,
+      })
+    );
+
+    const chunks = [];
+
+    for await (const chunk of response.Body) {
+      chunks.push(chunk);
+    }
+
+    const buffer = Buffer.concat(chunks);
+
+    return {
+      sha256Hash: computeBufferSha256(buffer),
+      fileSize: buffer.length,
+    };
+  }
+
+  // Local filesystem
+  if (getStorageProvider() !== 'local') {
+    throw new AppError(
+      'Selected storage provider is not configured',
+      500,
+      'STORAGE_PROVIDER_NOT_CONFIGURED'
+    );
   }
 
   const targetPath = resolveLocalPath(storageKey);
@@ -380,7 +603,30 @@ export const computeLocalFileHash = async (storageKey) => {
   }
 };
 
+// --------------------------------------------------
+// DELETE FILE
+// --------------------------------------------------
+
 export const deleteObject = async (storageKey) => {
+  // Supabase Storage
+  if (isSupabaseConfigured()) {
+    const { error } = await getSupabaseClient()
+      .storage
+      .from(getSupabaseBucket())
+      .remove([storageKey]);
+
+    if (error) {
+      throw new AppError(
+        `Supabase file deletion failed: ${error.message}`,
+        502,
+        'SUPABASE_DELETE_FAILED'
+      );
+    }
+
+    return;
+  }
+
+  // S3 Storage
   if (isS3Configured()) {
     await getS3Client().send(
       new DeleteObjectCommand({
@@ -390,6 +636,15 @@ export const deleteObject = async (storageKey) => {
     );
 
     return;
+  }
+
+  // Local filesystem
+  if (getStorageProvider() !== 'local') {
+    throw new AppError(
+      'Selected storage provider is not configured',
+      500,
+      'STORAGE_PROVIDER_NOT_CONFIGURED'
+    );
   }
 
   const targetPath = resolveLocalPath(storageKey);

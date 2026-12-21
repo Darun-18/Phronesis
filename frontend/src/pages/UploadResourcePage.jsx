@@ -6,6 +6,20 @@ import AppLayout from '../layouts/AppLayout';
 import { apiClient, getErrorMessage } from '../services/api';
 import { useToast } from '../context/ToastContext';
 
+const MAX_FILE_SIZE = 50 * 1024 * 1024;
+
+const ACCEPTED_EXTENSIONS = [
+  '.pdf',
+  '.ppt',
+  '.pptx',
+  '.doc',
+  '.docx',
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.txt',
+];
+
 export default function UploadResourcePage() {
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -13,6 +27,7 @@ export default function UploadResourcePage() {
   const [folders, setFolders] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [units, setUnits] = useState([]);
+
   const [file, setFile] = useState(null);
   const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
@@ -30,15 +45,33 @@ export default function UploadResourcePage() {
   });
 
   useEffect(() => {
+    let active = true;
+
     apiClient
       .get('/folders')
-      .then((res) => setFolders(res.data.data.folders || []))
-      .catch(() => {});
+      .then((res) => {
+        if (active) {
+          setFolders(res.data?.data?.folders || []);
+        }
+      })
+      .catch(() => {
+        if (active) setFolders([]);
+      });
 
     apiClient
       .get('/subjects')
-      .then((res) => setSubjects(res.data.data.subjects || []))
-      .catch(() => {});
+      .then((res) => {
+        if (active) {
+          setSubjects(res.data?.data?.subjects || []);
+        }
+      })
+      .catch(() => {
+        if (active) setSubjects([]);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -47,31 +80,59 @@ export default function UploadResourcePage() {
       return;
     }
 
+    let active = true;
+
     apiClient
       .get(`/subjects/${form.subjectId}/units`)
-      .then((res) => setUnits(res.data.data.units || []))
-      .catch(() => setUnits([]));
+      .then((res) => {
+        if (active) {
+          setUnits(res.data?.data?.units || []);
+        }
+      })
+      .catch(() => {
+        if (active) setUnits([]);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [form.subjectId]);
 
   const updateForm = (key, value) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    setForm((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
   };
 
-  const handleFileChange = (e) => {
-    const selectedFile = e.target.files?.[0];
+  const handleFileChange = (event) => {
+    const selectedFile = event.target.files?.[0];
+
     if (!selectedFile) return;
 
-    const maxSize = 50 * 1024 * 1024;
+    const extension = `.${selectedFile.name.split('.').pop().toLowerCase()}`;
 
-    if (selectedFile.size > maxSize) {
-      addToast('File size must not exceed 50 MB', 'error');
-      e.target.value = '';
+    if (!ACCEPTED_EXTENSIONS.includes(extension)) {
+      addToast('This file type is not supported.', 'error');
+      event.target.value = '';
+      return;
+    }
+
+    if (selectedFile.size > MAX_FILE_SIZE) {
+      addToast('File size must not exceed 50 MB.', 'error');
+      event.target.value = '';
+      return;
+    }
+
+    if (selectedFile.size === 0) {
+      addToast('The selected file is empty.', 'error');
+      event.target.value = '';
       return;
     }
 
     setFile(selectedFile);
 
-    if (!form.title) {
+    if (!form.title.trim()) {
       updateForm(
         'title',
         selectedFile.name
@@ -81,26 +142,41 @@ export default function UploadResourcePage() {
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const removeFile = () => {
+    setFile(null);
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
+    if (uploading) return;
 
     if (!file) {
-      addToast('Please select a document to upload', 'error');
+      addToast('Please select a document to upload.', 'error');
+      return;
+    }
+
+    if (!form.title.trim()) {
+      addToast('Please enter a document title.', 'error');
       return;
     }
 
     if (!form.uploaderDeclaredOk) {
-      addToast('Please confirm that you have the right to upload this material', 'error');
+      addToast(
+        'Please confirm that you have the right to upload this material.',
+        'error'
+      );
       return;
     }
 
     setUploading(true);
-    setProgress(10);
+    setProgress(5);
 
     try {
+      // Step 1: Request an upload target from the backend.
       const initRes = await apiClient.post('/resources/upload', {
         title: form.title.trim(),
-        description: form.description,
+        description: form.description.trim(),
         tags: form.tags,
         filename: file.name,
         mimeType: file.type || 'application/octet-stream',
@@ -112,10 +188,15 @@ export default function UploadResourcePage() {
         uploaderDeclaredOk: form.uploaderDeclaredOk,
       });
 
-      const { resourceId, uploadTarget } = initRes.data.data;
+      const { resourceId, uploadTarget } = initRes.data?.data || {};
 
-      setProgress(35);
+      if (!resourceId || !uploadTarget?.uploadUrl) {
+        throw new Error('The server did not return a valid upload target.');
+      }
 
+      setProgress(20);
+
+      // Step 2: Upload the file.
       if (uploadTarget.provider === 's3') {
         const uploadResponse = await fetch(uploadTarget.uploadUrl, {
           method: 'PUT',
@@ -129,28 +210,32 @@ export default function UploadResourcePage() {
           throw new Error('File upload failed. Please try again.');
         }
 
-        setProgress(80);
+        setProgress(75);
       } else {
-        await apiClient.put(
-          uploadTarget.uploadUrl.replace('/api', ''),
-          file,
-          {
-            headers: {
-              'Content-Type': file.type || 'application/octet-stream',
-            },
-            onUploadProgress: (event) => {
-              if (event.total) {
-                setProgress(
-                  35 + Math.round((event.loaded / event.total) * 45)
-                );
-              }
-            },
-          }
-        );
+        // Local and Supabase uploads are handled by the Express backend.
+        const uploadUrl = uploadTarget.uploadUrl.startsWith('/api')
+          ? uploadTarget.uploadUrl.substring(4)
+          : uploadTarget.uploadUrl;
+
+        await apiClient.put(uploadUrl, file, {
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+          },
+          onUploadProgress: (event) => {
+            if (event.total) {
+              const percentage = Math.round(
+                (event.loaded / event.total) * 100
+              );
+
+              setProgress(20 + Math.round(percentage * 0.55));
+            }
+          },
+        });
       }
 
-      setProgress(90);
+      setProgress(85);
 
+      // Step 3: Complete the upload and optionally queue AI indexing.
       const completeRes = await apiClient.post(
         `/resources/${resourceId}/complete`,
         {
@@ -160,17 +245,20 @@ export default function UploadResourcePage() {
 
       setProgress(100);
 
-      if (completeRes.data.data.duplicateNotice) {
+      const duplicateNotice =
+        completeRes.data?.data?.duplicateNotice;
+
+      if (duplicateNotice) {
         addToast(
-          `Uploaded! This matches an existing library file: "${completeRes.data.data.duplicateNotice.title}".`
+          `Uploaded! This matches an existing library file: "${duplicateNotice.title}".`
         );
       } else {
-        addToast('Document uploaded privately to your notebook!');
+        addToast('Document uploaded successfully to your private notebook!');
       }
 
       navigate(`/resources/${resourceId}`);
-    } catch (err) {
-      addToast(getErrorMessage(err, 'Upload failed'), 'error');
+    } catch (error) {
+      addToast(getErrorMessage(error, 'Upload failed.'), 'error');
       setProgress(0);
     } finally {
       setUploading(false);
@@ -200,6 +288,7 @@ export default function UploadResourcePage() {
           onSubmit={handleSubmit}
           className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
         >
+          {/* File selection */}
           <div>
             <label className="block text-xs font-semibold text-slate-700">
               Select document
@@ -222,7 +311,7 @@ export default function UploadResourcePage() {
 
               <input
                 type="file"
-                accept=".pdf,.ppt,.pptx,.doc,.docx,.jpg,.jpeg,.png,.txt"
+                accept={ACCEPTED_EXTENSIONS.join(',')}
                 className="hidden"
                 disabled={uploading}
                 onChange={handleFileChange}
@@ -231,11 +320,15 @@ export default function UploadResourcePage() {
 
             {file && (
               <div className="mt-2 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                <span className="truncate">{file.name}</span>
+                <span className="truncate">
+                  {file.name} (
+                  {(file.size / (1024 * 1024)).toFixed(2)} MB)
+                </span>
+
                 <button
                   type="button"
                   disabled={uploading}
-                  onClick={() => setFile(null)}
+                  onClick={removeFile}
                   className="ml-2 rounded p-1 hover:bg-slate-200"
                   aria-label="Remove selected file"
                 >
@@ -245,47 +338,58 @@ export default function UploadResourcePage() {
             )}
           </div>
 
+          {/* Title */}
           <div>
             <label className="block text-xs font-semibold text-slate-700">
               Document Title
             </label>
+
             <input
               required
               type="text"
               value={form.title}
               disabled={uploading}
-              onChange={(e) => updateForm('title', e.target.value)}
+              onChange={(event) => updateForm('title', event.target.value)}
               placeholder="e.g. Unit 2 - Deadlock Prevention"
               className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
             />
           </div>
 
+          {/* Description */}
           <div>
             <label className="block text-xs font-semibold text-slate-700">
               Description
             </label>
+
             <textarea
               rows={3}
               value={form.description}
               disabled={uploading}
-              onChange={(e) => updateForm('description', e.target.value)}
+              onChange={(event) =>
+                updateForm('description', event.target.value)
+              }
               placeholder="Describe the contents of this document..."
               className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-navy-600 focus:outline-none"
             />
           </div>
 
+          {/* Organisation */}
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700">
                 Personal Folder
               </label>
+
               <select
                 value={form.folderId}
                 disabled={uploading}
-                onChange={(e) => updateForm('folderId', e.target.value)}
+                onChange={(event) =>
+                  updateForm('folderId', event.target.value)
+                }
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               >
                 <option value="">Root Notebook</option>
+
                 {folders.map((folder) => (
                   <option key={folder.id} value={folder.id}>
                     {folder.name}
@@ -298,16 +402,18 @@ export default function UploadResourcePage() {
               <label className="block text-xs font-semibold text-slate-700">
                 Subject
               </label>
+
               <select
                 value={form.subjectId}
                 disabled={uploading}
-                onChange={(e) => {
-                  updateForm('subjectId', e.target.value);
+                onChange={(event) => {
+                  updateForm('subjectId', event.target.value);
                   updateForm('unitId', '');
                 }}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               >
                 <option value="">General / Unassigned</option>
+
                 {subjects.map((subject) => (
                   <option key={subject.id} value={subject.id}>
                     {subject.name} (
@@ -323,13 +429,17 @@ export default function UploadResourcePage() {
               <label className="block text-xs font-semibold text-slate-700">
                 Syllabus Unit
               </label>
+
               <select
                 value={form.unitId}
                 disabled={uploading || !form.subjectId}
-                onChange={(e) => updateForm('unitId', e.target.value)}
+                onChange={(event) =>
+                  updateForm('unitId', event.target.value)
+                }
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100"
               >
                 <option value="">Select Unit</option>
+
                 {units.map((unit) => (
                   <option key={unit.id} value={unit.id}>
                     Unit {unit.unitNumber}: {unit.title}
@@ -339,31 +449,37 @@ export default function UploadResourcePage() {
             </div>
           </div>
 
+          {/* Tags */}
           <div>
             <label className="block text-xs font-semibold text-slate-700">
               Tags (comma separated)
             </label>
+
             <input
               type="text"
               value={form.tags}
               disabled={uploading}
-              onChange={(e) => updateForm('tags', e.target.value)}
+              onChange={(event) => updateForm('tags', event.target.value)}
               placeholder="deadlock, semester4, pyq"
               className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
             />
           </div>
 
+          {/* Options */}
           <div className="space-y-3 rounded-xl bg-slate-50 p-4 text-xs text-slate-700">
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
                 checked={form.allowDownload}
                 disabled={uploading}
-                onChange={(e) =>
-                  updateForm('allowDownload', e.target.checked)
+                onChange={(event) =>
+                  updateForm('allowDownload', event.target.checked)
                 }
               />
-              <span>Allow downloading when this resource is shared.</span>
+
+              <span>
+                Allow downloading when this resource is shared.
+              </span>
             </label>
 
             <label className="flex items-start gap-2">
@@ -371,10 +487,11 @@ export default function UploadResourcePage() {
                 type="checkbox"
                 checked={form.enableAiIndexing}
                 disabled={uploading}
-                onChange={(e) =>
-                  updateForm('enableAiIndexing', e.target.checked)
+                onChange={(event) =>
+                  updateForm('enableAiIndexing', event.target.checked)
                 }
               />
+
               <span>
                 Queue this document for AI Study Assistant indexing.
               </span>
@@ -386,10 +503,11 @@ export default function UploadResourcePage() {
                 type="checkbox"
                 checked={form.uploaderDeclaredOk}
                 disabled={uploading}
-                onChange={(e) =>
-                  updateForm('uploaderDeclaredOk', e.target.checked)
+                onChange={(event) =>
+                  updateForm('uploaderDeclaredOk', event.target.checked)
                 }
               />
+
               <span>
                 I confirm that I have the right to store and share this
                 academic material.
@@ -397,12 +515,14 @@ export default function UploadResourcePage() {
             </label>
           </div>
 
+          {/* Progress */}
           {uploading && (
             <div>
               <div className="mb-1 flex justify-between text-xs text-slate-600">
                 <span>Uploading document...</span>
                 <span>{progress}%</span>
               </div>
+
               <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
                 <div
                   className="h-full rounded-full bg-navy-800 transition-all"
@@ -412,12 +532,15 @@ export default function UploadResourcePage() {
             </div>
           )}
 
+          {/* Submit */}
           <button
             type="submit"
             disabled={uploading}
             className="w-full rounded-xl bg-navy-800 px-5 py-3 text-sm font-semibold text-white transition hover:bg-navy-900 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {uploading ? `Uploading (${progress}%)...` : 'Upload Privately'}
+            {uploading
+              ? `Uploading (${progress}%)...`
+              : 'Upload Privately'}
           </button>
         </form>
       </div>

@@ -7,12 +7,11 @@ from typing import Dict, List
 
 from app.pdf_processor import PageChunk
 
-
 logger = logging.getLogger(__name__)
 
 _MEMORY_INDEX: Dict[str, List[PageChunk]] = {}
 _EMBEDDER = None
-_QDRANT_CLIENT = None
+_MILVUS_CLIENT = None
 
 COLLECTION_NAME = "phronesis_documents"
 
@@ -20,10 +19,6 @@ COLLECTION_NAME = "phronesis_documents"
 def _index_key(resource_id: int, version: int) -> str:
     return f"{resource_id}:v{version}"
 
-
-# --------------------------------------------------
-# EMBEDDING MODEL
-# --------------------------------------------------
 
 def _get_embedder():
     global _EMBEDDER
@@ -47,87 +42,152 @@ def _get_embedder():
         return None
 
 
-# --------------------------------------------------
-# QDRANT CONNECTION
-# --------------------------------------------------
+def _get_milvus():
+    global _MILVUS_CLIENT
 
-def _get_qdrant():
-    global _QDRANT_CLIENT
+    if _MILVUS_CLIENT is not None:
+        return _MILVUS_CLIENT
 
-    if _QDRANT_CLIENT is not None:
-        return _QDRANT_CLIENT
+    uri = os.getenv("ZILLIZ_URI", "").strip()
+    token = os.getenv("ZILLIZ_TOKEN", "").strip()
 
-    qdrant_url = os.getenv("QDRANT_URL", "").strip()
-
-    if not qdrant_url:
+    if not uri or not token:
+        logger.error("ZILLIZ_URI or ZILLIZ_TOKEN is missing.")
         return None
 
     try:
-        from qdrant_client import QdrantClient
+        from pymilvus import MilvusClient
 
-        _QDRANT_CLIENT = QdrantClient(
-            url=qdrant_url,
-            api_key=os.getenv("QDRANT_API_KEY") or None,
-            timeout=10.0,
+        _MILVUS_CLIENT = MilvusClient(
+            uri=uri,
+            token=token,
+            timeout=30,
         )
 
-        return _QDRANT_CLIENT
+        logger.info("Connected to Zilliz Cloud successfully.")
+        return _MILVUS_CLIENT
 
-    except Exception:
-        logger.exception("Failed to connect to Qdrant")
+    except Exception as exc:
+        print("ZILLIZ CONNECTION ERROR:", repr(exc))
+        logger.exception("Failed to connect to Zilliz Cloud.")
         return None
 
-
-# --------------------------------------------------
-# COLLECTION MANAGEMENT
-# --------------------------------------------------
-
 def _ensure_collection(client, vector_size: int):
-    from qdrant_client.models import Distance, VectorParams
+    from pymilvus import DataType
 
-    if not client.collection_exists(COLLECTION_NAME):
-        client.create_collection(
-            collection_name=COLLECTION_NAME,
-            vectors_config=VectorParams(
-                size=vector_size,
-                distance=Distance.COSINE,
-            ),
-        )
+    if client.has_collection(COLLECTION_NAME):
+        description = client.describe_collection(COLLECTION_NAME)
+
+        fields = {
+            field["name"]: field
+            for field in description.get("fields", [])
+        }
+
+        vector_field = fields.get("vector")
+
+        if not vector_field:
+            raise RuntimeError(
+                "Existing Milvus collection has no vector field."
+            )
+
+        params = vector_field.get("params", {})
+        existing_size = params.get("dim")
+
+        if existing_size is not None and int(existing_size) != vector_size:
+            raise RuntimeError(
+                f"Collection vector dimension is {existing_size}; "
+                f"the embedding model produces {vector_size}. "
+                "Use a new collection or recreate the collection."
+            )
+
         return
 
-    info = client.get_collection(COLLECTION_NAME)
-    existing_size = info.config.params.vectors.size
+    schema = client.create_schema(
+        auto_id=False,
+        enable_dynamic_field=False,
+    )
 
-    if existing_size != vector_size:
-        raise RuntimeError(
-            f"Qdrant collection vector size is {existing_size}; "
-            f"the configured embedding model produces {vector_size}. "
-            "Use a new collection name or recreate the collection."
-        )
+    schema.add_field(
+        field_name="id",
+        datatype=DataType.INT64,
+        is_primary=True,
+    )
 
+    schema.add_field(
+        field_name="vector",
+        datatype=DataType.FLOAT_VECTOR,
+        dim=vector_size,
+    )
 
-# --------------------------------------------------
-# POINT ID GENERATION
-# --------------------------------------------------
+    schema.add_field(
+        field_name="resource_id",
+        datatype=DataType.INT64,
+    )
+
+    schema.add_field(
+        field_name="version",
+        datatype=DataType.INT64,
+    )
+
+    schema.add_field(
+        field_name="page_number",
+        datatype=DataType.INT64,
+    )
+
+    schema.add_field(
+        field_name="chunk_index",
+        datatype=DataType.INT64,
+    )
+
+    schema.add_field(
+        field_name="text",
+        datatype=DataType.VARCHAR,
+        max_length=65535,
+    )
+
+    index_params = client.prepare_index_params()
+
+    index_params.add_index(
+        field_name="vector",
+        index_type="AUTOINDEX",
+        metric_type="COSINE",
+    )
+
+    client.create_collection(
+        collection_name=COLLECTION_NAME,
+        schema=schema,
+        index_params=index_params,
+        consistency_level="Strong",
+    )
+
+    logger.info(
+        "Created Milvus collection %s with dimension %s",
+        COLLECTION_NAME,
+        vector_size,
+    )
+
 
 def _point_id(
     resource_id: int,
     version: int,
     chunk_index: int,
-) -> str:
+) -> int:
     value = f"{resource_id}:{version}:{chunk_index}"
 
-    return str(
-        uuid.uuid5(
-            uuid.NAMESPACE_URL,
-            value,
-        )
+    generated = uuid.uuid5(
+        uuid.NAMESPACE_URL,
+        value,
     )
 
+    return generated.int & ((1 << 63) - 1)
 
-# --------------------------------------------------
-# DOCUMENT INDEXING
-# --------------------------------------------------
+
+def _document_filter(resource_id: int, version: int) -> str:
+    return (
+        f"resource_id == {int(resource_id)} "
+        f"and version == {int(version)}"
+    )
+
 
 def index_chunks(
     resource_id: int,
@@ -138,32 +198,30 @@ def index_chunks(
 
     if not chunks:
         if require_persistent:
-            raise RuntimeError("No document chunks were provided")
+            raise RuntimeError("No document chunks were provided.")
 
         _MEMORY_INDEX[_index_key(resource_id, version)] = []
         return 0
 
     embedder = _get_embedder()
-    client = _get_qdrant()
+    client = _get_milvus()
 
-    # Persistent indexing is mandatory for background PDF indexing.
     if require_persistent and (embedder is None or client is None):
         raise RuntimeError(
-            "Persistent indexing requires both an embedding model "
-            "and a configured Qdrant connection."
+            "Persistent indexing requires the embedding model "
+            "and a configured Zilliz Cloud connection."
         )
 
-    # Local memory fallback is allowed only for non-persistent indexing.
     if embedder is None or client is None:
         if require_persistent:
             raise RuntimeError(
-                "Embedding model or Qdrant connection is unavailable."
+                "Embedding model or Zilliz Cloud connection is unavailable."
             )
 
         _MEMORY_INDEX[_index_key(resource_id, version)] = chunks
 
         logger.warning(
-            "Using in-memory document indexing for resource %s version %s",
+            "Using in-memory indexing for resource %s version %s",
             resource_id,
             version,
         )
@@ -171,14 +229,6 @@ def index_chunks(
         return len(chunks)
 
     try:
-        from qdrant_client.models import (
-            FieldCondition,
-            Filter,
-            MatchValue,
-            PointStruct,
-        )
-
-        # Generate embeddings.
         vectors = embedder.encode(
             [chunk.text for chunk in chunks],
             normalize_embeddings=True,
@@ -199,79 +249,64 @@ def index_chunks(
                 "Embedding vectors have inconsistent dimensions."
             )
 
-        # Ensure the Qdrant collection exists.
-        _ensure_collection(
-            client,
-            vector_size,
-        )
+        _ensure_collection(client, vector_size)
 
-        # Remove existing points for this exact document version.
-        document_filter = Filter(
-            must=[
-                FieldCondition(
-                    key="resource_id",
-                    match=MatchValue(value=resource_id),
-                ),
-                FieldCondition(
-                    key="version",
-                    match=MatchValue(value=version),
-                ),
-            ]
-        )
+        expression = _document_filter(resource_id, version)
 
+        # Remove previous indexing for this exact document version.
         client.delete(
             collection_name=COLLECTION_NAME,
-            points_selector=document_filter,
-            wait=True,
+            filter=expression,
         )
 
-        # Prepare Qdrant points.
-        points = []
+        records = []
 
         for chunk, vector in zip(chunks, vectors):
-            points.append(
-                PointStruct(
-                    id=_point_id(
-                        resource_id,
-                        version,
-                        chunk.chunk_index,
-                    ),
-                    vector=vector,
-                    payload={
-                        "resource_id": resource_id,
-                        "version": version,
-                        "page_number": chunk.page_number,
-                        "chunk_index": chunk.chunk_index,
-                        "text": chunk.text,
-                    },
-                )
-            )
+            records.append({
+                "id": _point_id(
+                    resource_id,
+                    version,
+                    chunk.chunk_index,
+                ),
+                "vector": vector,
+                "resource_id": int(resource_id),
+                "version": int(version),
+                "page_number": int(chunk.page_number),
+                "chunk_index": int(chunk.chunk_index),
+                "text": chunk.text,
+            })
 
-        # Save points permanently in Qdrant.
-        client.upsert(
+        result = client.insert(
             collection_name=COLLECTION_NAME,
-            points=points,
-            wait=True,
+            data=records,
         )
 
-        # Verify that the indexed points were stored.
-        count_result = client.count(
-            collection_name=COLLECTION_NAME,
-            count_filter=document_filter,
-            exact=True,
-        )
+        inserted_count = result.get("insert_count", 0)
 
-        if count_result.count != len(chunks):
+        if inserted_count != len(chunks):
             raise RuntimeError(
-                f"Qdrant stored {count_result.count} points, "
+                f"Zilliz inserted {inserted_count} records, "
                 f"but {len(chunks)} were expected."
             )
 
-        # Keep memory copy only after persistent indexing succeeds.
+        # Verify stored records.
+        stored = client.query(
+            collection_name=COLLECTION_NAME,
+            filter=expression,
+            output_fields=["id"],
+            limit=len(chunks) + 1,
+        )
+
+        if len(stored) != len(chunks):
+            raise RuntimeError(
+                f"Zilliz stored {len(stored)} records, "
+                f"but {len(chunks)} were expected."
+            )
+
         _MEMORY_INDEX[_index_key(resource_id, version)] = chunks
 
         logger.info(
-            "Indexed %s chunks for resource %s version %s in Qdrant",
+            "Indexed %s chunks for resource %s version %s in Zilliz",
             len(chunks),
             resource_id,
             version,
@@ -281,25 +316,19 @@ def index_chunks(
 
     except Exception as exc:
         logger.exception(
-            "Qdrant indexing failed for resource %s version %s",
+            "Zilliz indexing failed for resource %s version %s",
             resource_id,
             version,
         )
 
         if require_persistent:
             raise RuntimeError(
-                "Persistent Qdrant indexing failed."
+                "Persistent Zilliz indexing failed."
             ) from exc
 
-        # Memory fallback is permitted for non-persistent requests.
         _MEMORY_INDEX[_index_key(resource_id, version)] = chunks
-
         return len(chunks)
 
-
-# --------------------------------------------------
-# IN-MEMORY SEARCH FALLBACK
-# --------------------------------------------------
 
 def _memory_search(
     resource_id: int,
@@ -308,8 +337,10 @@ def _memory_search(
     top_k: int,
 ) -> List[PageChunk]:
 
-    key = _index_key(resource_id, version)
-    chunks = _MEMORY_INDEX.get(key, [])
+    chunks = _MEMORY_INDEX.get(
+        _index_key(resource_id, version),
+        [],
+    )
 
     if not chunks:
         return []
@@ -346,10 +377,6 @@ def _memory_search(
     ]
 
 
-# --------------------------------------------------
-# RETRIEVE RELEVANT DOCUMENT CHUNKS
-# --------------------------------------------------
-
 def retrieve_relevant_chunks(
     resource_id: int,
     version: int,
@@ -357,28 +384,14 @@ def retrieve_relevant_chunks(
     top_k: int = 5,
 ) -> List[PageChunk]:
 
-    client = _get_qdrant()
+    client = _get_milvus()
     embedder = _get_embedder()
 
     if client is not None and embedder is not None:
         try:
-            from qdrant_client.models import (
-                FieldCondition,
-                Filter,
-                MatchValue,
-            )
-
-            document_filter = Filter(
-                must=[
-                    FieldCondition(
-                        key="resource_id",
-                        match=MatchValue(value=resource_id),
-                    ),
-                    FieldCondition(
-                        key="version",
-                        match=MatchValue(value=version),
-                    ),
-                ]
+            expression = _document_filter(
+                resource_id,
+                version,
             )
 
             if query.strip():
@@ -387,31 +400,47 @@ def retrieve_relevant_chunks(
                     normalize_embeddings=True,
                 ).tolist()
 
-                response = client.query_points(
+                response = client.search(
                     collection_name=COLLECTION_NAME,
-                    query=vector,
-                    query_filter=document_filter,
+                    data=[vector],
+                    filter=expression,
                     limit=top_k,
-                    with_payload=True,
+                    output_fields=[
+                        "resource_id",
+                        "version",
+                        "page_number",
+                        "chunk_index",
+                        "text",
+                    ],
+                    search_params={
+                        "metric_type": "COSINE",
+                        "params": {},
+                    },
                 )
 
-                points = response.points
+                rows = response[0] if response else []
 
             else:
-                points, _ = client.scroll(
+                rows = client.query(
                     collection_name=COLLECTION_NAME,
-                    scroll_filter=document_filter,
+                    filter=expression,
+                    output_fields=[
+                        "resource_id",
+                        "version",
+                        "page_number",
+                        "chunk_index",
+                        "text",
+                    ],
                     limit=top_k,
-                    with_payload=True,
                 )
 
             results = []
 
-            for point in points:
-                payload = point.payload or {}
+            for row in rows:
+                entity = row.get("entity", row)
 
                 if not all(
-                    key in payload
+                    key in entity
                     for key in (
                         "page_number",
                         "chunk_index",
@@ -424,9 +453,9 @@ def retrieve_relevant_chunks(
                     PageChunk(
                         resource_id=resource_id,
                         version=version,
-                        page_number=int(payload["page_number"]),
-                        chunk_index=int(payload["chunk_index"]),
-                        text=str(payload["text"]),
+                        page_number=int(entity["page_number"]),
+                        chunk_index=int(entity["chunk_index"]),
+                        text=str(entity["text"]),
                     )
                 )
 
@@ -435,12 +464,11 @@ def retrieve_relevant_chunks(
 
         except Exception:
             logger.exception(
-                "Qdrant retrieval failed for resource %s version %s",
+                "Zilliz retrieval failed for resource %s version %s",
                 resource_id,
                 version,
             )
 
-    # Fallback for locally indexed documents.
     return _memory_search(
         resource_id,
         version,

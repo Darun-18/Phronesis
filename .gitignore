@@ -37,3 +37,11 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 .vscode/
+# IDE and local environment
+.idea/
+*.swp
+*.swo
+
+# Python environment files
+.pytest_cache/
+.mypy_cache/
