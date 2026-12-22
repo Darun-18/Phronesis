@@ -168,12 +168,12 @@ export default function LandingPage() {
     let active = true;
 
     Promise.all([fetchSystemHealth(), fetchPlatformMeta()])
-      .then(([healthRes, metaRes]) => {
-        if (!active) return;
+     .then(([healthRes, metaRes]) => {
+  if (!active) return;
 
-        setHealth(healthRes.data);
-        setMeta(metaRes.data);
-      })
+  setHealth(healthRes);
+  setMeta(metaRes);
+})
       .catch(() => {
         if (active) setApiError(true);
       });
