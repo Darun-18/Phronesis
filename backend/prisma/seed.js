@@ -4,28 +4,30 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('Seeding Smart College Notebook database...');
+  console.log('Seeding Phronesis database...');
 
-  // 1. Seed Subscription Plans (Admin-configurable)
+  // 1. Seed one-time AI credit packages
   const plans = [
     {
       name: 'Free',
       slug: 'free',
       priceInr: 0,
-      monthlyCredits: 10,
+      credits: 30,
       storageLimitMb: 250,
       featuresJson: {
         personalNotebook: true,
         sharedLibrary: true,
         pdfViewer: true,
-        aiAssistant: false,
+        aiAssistant: true,
+        signupBonus: true,
+        oneTimeCredits: true,
       },
     },
     {
       name: 'AI Student',
       slug: 'ai-student',
       priceInr: 49,
-      monthlyCredits: 100,
+      credits: 100,
       storageLimitMb: 2048,
       featuresJson: {
         personalNotebook: true,
@@ -35,13 +37,14 @@ async function main() {
         summaries: true,
         quizzes: true,
         flashcards: true,
+        oneTimeCredits: true,
       },
     },
     {
       name: 'AI Student Pro',
       slug: 'ai-student-pro',
       priceInr: 99,
-      monthlyCredits: 300,
+      credits: 300,
       storageLimitMb: 5120,
       featuresJson: {
         personalNotebook: true,
@@ -52,6 +55,7 @@ async function main() {
         quizzes: true,
         flashcards: true,
         pypAnalysis: true,
+        oneTimeCredits: true,
       },
     },
   ];
@@ -64,7 +68,7 @@ async function main() {
     });
   }
 
-  // 2. Seed Default Platform Settings (AI credit costs)
+  // 2. Seed default AI credit costs
   const settings = [
     { settingKey: 'ai_cost_ask_pdf', settingVal: '1' },
     { settingKey: 'ai_cost_summarise', settingVal: '2' },
@@ -73,15 +77,15 @@ async function main() {
     { settingKey: 'ai_cost_pyp_analysis', settingVal: '5' },
   ];
 
-  for (const s of settings) {
+  for (const setting of settings) {
     await prisma.platformSetting.upsert({
-      where: { settingKey: s.settingKey },
+      where: { settingKey: setting.settingKey },
       update: {},
-      create: s,
+      create: setting,
     });
   }
 
-  // 3. Seed Sample Colleges & Academic Structures (preserving college-specific syllabi)
+  // 3. Seed sample colleges and academic structures
   const collegeSpecs = [
     {
       name: 'Anna University - CEG Campus',
@@ -92,34 +96,66 @@ async function main() {
         {
           name: 'Computer Science and Engineering',
           code: 'CSE',
-          programme: { name: 'B.E. Computer Science and Engineering', degreeType: 'B.E.', durationYears: 4 },
-          course: { name: 'CSE Regular', code: 'CSE-R21' },
+          programme: {
+            name: 'B.E. Computer Science and Engineering',
+            degreeType: 'B.E.',
+            durationYears: 4,
+          },
+          course: {
+            name: 'CSE Regular',
+            code: 'CSE-R21',
+          },
           subjects: [
             {
               semester: 4,
               name: 'Operating Systems',
               code: 'CS3451',
-              units: ['Process Management & Scheduling', 'Deadlocks & Concurrency', 'Memory Management', 'File Systems & I/O', 'Virtualization & Linux'],
+              units: [
+                'Process Management & Scheduling',
+                'Deadlocks & Concurrency',
+                'Memory Management',
+                'File Systems & I/O',
+                'Virtualization & Linux',
+              ],
             },
             {
               semester: 5,
               name: 'Database Management Systems',
               code: 'CS3492',
-              units: ['Relational Model & SQL', 'ER Modeling & Normalization', 'Transaction Management', 'Indexing & Query Optimization', 'NoSQL & Distributed DB'],
+              units: [
+                'Relational Model & SQL',
+                'ER Modeling & Normalization',
+                'Transaction Management',
+                'Indexing & Query Optimization',
+                'NoSQL & Distributed DB',
+              ],
             },
           ],
         },
         {
           name: 'Electronics and Communication Engineering',
           code: 'ECE',
-          programme: { name: 'B.E. Electronics and Communication', degreeType: 'B.E.', durationYears: 4 },
-          course: { name: 'ECE Regular', code: 'ECE-R21' },
+          programme: {
+            name: 'B.E. Electronics and Communication',
+            degreeType: 'B.E.',
+            durationYears: 4,
+          },
+          course: {
+            name: 'ECE Regular',
+            code: 'ECE-R21',
+          },
           subjects: [
             {
               semester: 3,
               name: 'Signals and Systems',
               code: 'EC3354',
-              units: ['Classification of Signals', 'Fourier Series & Transform', 'Laplace Transform', 'Sampling & Z-Transform', 'LTI Systems'],
+              units: [
+                'Classification of Signals',
+                'Fourier Series & Transform',
+                'Laplace Transform',
+                'Sampling & Z-Transform',
+                'LTI Systems',
+              ],
             },
           ],
         },
@@ -134,20 +170,37 @@ async function main() {
         {
           name: 'Computer Science and Engineering',
           code: 'CSE',
-          programme: { name: 'B.Tech Computer Science and Engineering', degreeType: 'B.Tech', durationYears: 4 },
-          course: { name: 'CSE Honours Track', code: 'CSPC' },
+          programme: {
+            name: 'B.Tech Computer Science and Engineering',
+            degreeType: 'B.Tech',
+            durationYears: 4,
+          },
+          course: {
+            name: 'CSE Honours Track',
+            code: 'CSPC',
+          },
           subjects: [
             {
               semester: 4,
               name: 'Operating Systems',
               code: 'CSPC42',
-              units: ['OS Architecture & Processes', 'CPU Scheduling & Deadlock Prevention', 'Virtual Memory & Paging', 'Storage & File Systems'],
+              units: [
+                'OS Architecture & Processes',
+                'CPU Scheduling & Deadlock Prevention',
+                'Virtual Memory & Paging',
+                'Storage & File Systems',
+              ],
             },
             {
               semester: 4,
               name: 'Computer Networks',
               code: 'CSPC43',
-              units: ['Physical & Data Link Layers', 'Routing & IP Addressing', 'Transport Layer TCP/UDP', 'Application Protocols'],
+              units: [
+                'Physical & Data Link Layers',
+                'Routing & IP Addressing',
+                'Transport Layer TCP/UDP',
+                'Application Protocols',
+              ],
             },
           ],
         },
@@ -155,101 +208,161 @@ async function main() {
     },
   ];
 
-  for (const cSpec of collegeSpecs) {
+  for (const collegeSpec of collegeSpecs) {
     const college = await prisma.college.upsert({
-      where: { name: cSpec.name },
-      update: { shortCode: cSpec.shortCode, location: cSpec.location, website: cSpec.website },
+      where: { name: collegeSpec.name },
+      update: {
+        shortCode: collegeSpec.shortCode,
+        location: collegeSpec.location,
+        website: collegeSpec.website,
+      },
       create: {
-        name: cSpec.name,
-        shortCode: cSpec.shortCode,
-        location: cSpec.location,
-        website: cSpec.website,
+        name: collegeSpec.name,
+        shortCode: collegeSpec.shortCode,
+        location: collegeSpec.location,
+        website: collegeSpec.website,
         verificationStatus: 'VERIFIED',
       },
     });
 
-    for (const dSpec of cSpec.departments) {
-      const dept = await prisma.department.upsert({
-        where: { collegeId_name: { collegeId: college.id, name: dSpec.name } },
-        update: { code: dSpec.code },
-        create: { collegeId: college.id, name: dSpec.name, code: dSpec.code },
+    for (const departmentSpec of collegeSpec.departments) {
+      const department = await prisma.department.upsert({
+        where: {
+          collegeId_name: {
+            collegeId: college.id,
+            name: departmentSpec.name,
+          },
+        },
+        update: {
+          code: departmentSpec.code,
+        },
+        create: {
+          collegeId: college.id,
+          name: departmentSpec.name,
+          code: departmentSpec.code,
+        },
       });
 
-      const prog = await prisma.academicProgramme.upsert({
+      const programme = await prisma.academicProgramme.upsert({
         where: {
           collegeId_departmentId_name: {
             collegeId: college.id,
-            departmentId: dept.id,
-            name: dSpec.programme.name,
+            departmentId: department.id,
+            name: departmentSpec.programme.name,
           },
         },
         update: {},
         create: {
           collegeId: college.id,
-          departmentId: dept.id,
-          name: dSpec.programme.name,
-          degreeType: dSpec.programme.degreeType,
-          durationYears: dSpec.programme.durationYears,
+          departmentId: department.id,
+          name: departmentSpec.programme.name,
+          degreeType: departmentSpec.programme.degreeType,
+          durationYears: departmentSpec.programme.durationYears,
         },
       });
 
       const course = await prisma.course.upsert({
-        where: { programmeId_name: { programmeId: prog.id, name: dSpec.course.name } },
+        where: {
+          programmeId_name: {
+            programmeId: programme.id,
+            name: departmentSpec.course.name,
+          },
+        },
         update: {},
         create: {
-          departmentId: dept.id,
-          programmeId: prog.id,
-          name: dSpec.course.name,
-          code: dSpec.course.code,
+          departmentId: department.id,
+          programmeId: programme.id,
+          name: departmentSpec.course.name,
+          code: departmentSpec.course.code,
         },
       });
 
       const syllabus = await prisma.syllabusVersion.upsert({
-        where: { programmeId_effectiveYear: { programmeId: prog.id, effectiveYear: 2024 } },
+        where: {
+          programmeId_effectiveYear: {
+            programmeId: programme.id,
+            effectiveYear: 2024,
+          },
+        },
         update: {},
         create: {
           collegeId: college.id,
-          programmeId: prog.id,
+          programmeId: programme.id,
           effectiveYear: 2024,
-          title: `${college.shortCode} ${dSpec.code} Syllabus 2024`,
+          title: `${college.shortCode} ${departmentSpec.code} Syllabus 2024`,
         },
       });
 
-      for (let semNum = 1; semNum <= 8; semNum++) {
+      // Create all eight semesters.
+      for (let semesterNumber = 1; semesterNumber <= 8; semesterNumber++) {
         await prisma.semester.upsert({
-          where: { programmeId_number: { programmeId: prog.id, number: semNum } },
+          where: {
+            programmeId_number: {
+              programmeId: programme.id,
+              number: semesterNumber,
+            },
+          },
           update: {},
-          create: { programmeId: prog.id, number: semNum, label: `Semester ${semNum}` },
+          create: {
+            programmeId: programme.id,
+            number: semesterNumber,
+            label: `Semester ${semesterNumber}`,
+          },
         });
       }
 
-      for (const sSpec of dSpec.subjects) {
-        const sem = await prisma.semester.findUnique({
-          where: { programmeId_number: { programmeId: prog.id, number: sSpec.semester } },
+      // Seed subjects and units.
+      for (const subjectSpec of departmentSpec.subjects) {
+        const semester = await prisma.semester.findUnique({
+          where: {
+            programmeId_number: {
+              programmeId: programme.id,
+              number: subjectSpec.semester,
+            },
+          },
         });
+
+        if (!semester) {
+          throw new Error(
+            `Semester ${subjectSpec.semester} not found for ${programme.name}`
+          );
+        }
+
         const existingSubject = await prisma.subject.findFirst({
-          where: { courseId: course.id, semesterId: sem.id, name: sSpec.name },
+          where: {
+            courseId: course.id,
+            semesterId: semester.id,
+            name: subjectSpec.name,
+          },
         });
+
         const subject =
           existingSubject ||
           (await prisma.subject.create({
             data: {
               courseId: course.id,
-              semesterId: sem.id,
+              semesterId: semester.id,
               syllabusVersionId: syllabus.id,
-              name: sSpec.name,
-              code: sSpec.code,
+              name: subjectSpec.name,
+              code: subjectSpec.code,
             },
           }));
 
-        for (let i = 0; i < sSpec.units.length; i++) {
+        for (let i = 0; i < subjectSpec.units.length; i++) {
           await prisma.subjectUnit.upsert({
-            where: { subjectId_unitNumber: { subjectId: subject.id, unitNumber: i + 1 } },
-            update: { title: sSpec.units[i] },
+            where: {
+              subjectId_unitNumber: {
+                subjectId: subject.id,
+                unitNumber: i + 1,
+              },
+            },
+            update: {
+              title: subjectSpec.units[i],
+            },
             create: {
               subjectId: subject.id,
               unitNumber: i + 1,
-              title: sSpec.units[i],
+              title: subjectSpec.units[i],
             },
           });
         }
@@ -257,30 +370,40 @@ async function main() {
     }
   }
 
-  // 4. Optional initial Super Admin account if SEED_ADMIN_EMAIL + SEED_ADMIN_PASSWORD are provided in env
-  if (process.env.SEED_ADMIN_EMAIL && process.env.SEED_ADMIN_PASSWORD) {
-    const adminHash = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD, 12);
+  // 4. Optional initial Super Admin
+  if (
+    process.env.SEED_ADMIN_EMAIL &&
+    process.env.SEED_ADMIN_PASSWORD
+  ) {
+    const adminEmail = process.env.SEED_ADMIN_EMAIL.toLowerCase();
+
+    const adminHash = await bcrypt.hash(
+      process.env.SEED_ADMIN_PASSWORD,
+      12
+    );
+
     await prisma.user.upsert({
-      where: { email: process.env.SEED_ADMIN_EMAIL.toLowerCase() },
+      where: { email: adminEmail },
       update: {},
       create: {
         name: 'Platform Super Admin',
-        email: process.env.SEED_ADMIN_EMAIL.toLowerCase(),
+        email: adminEmail,
         passwordHash: adminHash,
         role: 'SUPER_ADMIN',
         emailVerified: true,
         aiCredits: 1000,
       },
     });
-    console.log(`Seeded Super Admin: ${process.env.SEED_ADMIN_EMAIL}`);
+
+    console.log(`Seeded Super Admin: ${adminEmail}`);
   }
 
   console.log('Database seed complete.');
 }
 
 main()
-  .catch((e) => {
-    console.error('Seed failed:', e);
+  .catch((error) => {
+    console.error('Seed failed:', error);
     process.exit(1);
   })
   .finally(async () => {

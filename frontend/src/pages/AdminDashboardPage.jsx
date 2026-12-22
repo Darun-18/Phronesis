@@ -210,7 +210,7 @@ export default function AdminDashboardPage() {
                           </p>
 
                           <p className="mt-1 text-xs text-slate-500">
-                            {plan.monthlyCredits} credits · {plan.storageLimitMb} MB
+                            {plan.credits} credits · {plan.storageLimitMb} MB
                           </p>
                         </div>
 

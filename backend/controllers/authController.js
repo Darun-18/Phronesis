@@ -1,4 +1,3 @@
-
 import bcrypt from 'bcryptjs';
 import { prisma } from '../config/prisma.js';
 import { env } from '../config/env.js';
@@ -113,13 +112,27 @@ export const register = asyncHandler(async (req, res) => {
 
   // Create user and related records in one transaction.
   const user = await prisma.$transaction(async (tx) => {
+    // The Free plan grants 100 one-time signup credits.
+    const initialCredits = freePlan?.credits ?? 30;
+
     const created = await tx.user.create({
       data: {
         name,
         email: normalizedEmail,
         passwordHash,
         role: 'STUDENT',
-        aiCredits: freePlan?.monthlyCredits ?? 10,
+        aiCredits: initialCredits,
+      },
+    });
+
+    // Record the signup allocation in the credit ledger.
+    await tx.aiCreditTransaction.create({
+      data: {
+        userId: created.id,
+        delta: initialCredits,
+        balanceAfter: initialCredits,
+        reason: 'SIGNUP_BONUS',
+        referenceId: `signup:${created.id}`,
       },
     });
 
@@ -137,6 +150,7 @@ export const register = asyncHandler(async (req, res) => {
       });
     }
 
+    // Keep the legacy subscription record for compatibility.
     if (freePlan) {
       await tx.subscription.create({
         data: {

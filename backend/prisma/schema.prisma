@@ -18,7 +18,7 @@ model User {
   profileImage        String?                  @map("profile_image") @db.VarChar(500)
   bio                 String?                  @db.Text
   emailVerified       Boolean                  @default(false) @map("email_verified")
-  aiCredits           Int                      @default(10) @map("ai_credits")
+  aiCredits           Int                      @default(30) @map("ai_credits")
   storageUsedBytes    BigInt                   @default(0) @map("storage_used_bytes")
   createdAt           DateTime                 @default(now()) @map("created_at")
   updatedAt           DateTime                 @updatedAt @map("updated_at")
@@ -485,7 +485,7 @@ model Plan {
   name           String               @db.VarChar(80)
   slug           String               @unique @db.VarChar(64)
   priceInr       Int                  @default(0) @map("price_inr")
-  monthlyCredits Int                  @default(10) @map("monthly_credits")
+  credits        Int                  @default(100) @map("monthly_credits")
   storageLimitMb Int                  @default(250) @map("storage_limit_mb")
   featuresJson   Json                 @map("features_json")
   isActive       Boolean              @default(true) @map("is_active")

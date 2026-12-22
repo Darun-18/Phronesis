@@ -1,3 +1,4 @@
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { prisma } from '../config/prisma.js';
@@ -23,18 +24,27 @@ const SETTING_KEYS = {
 
 const getOperationCost = async (operationType) => {
   const key = SETTING_KEYS[operationType];
+
   if (key) {
-    const setting = await prisma.platformSetting.findUnique({ where: { settingKey: key } });
+    const setting = await prisma.platformSetting.findUnique({
+      where: { settingKey: key },
+    });
+
     if (setting) {
       const val = Number.parseInt(setting.settingVal, 10);
-      if (!Number.isNaN(val) && val >= 0) return val;
+
+      if (Number.isInteger(val) && val >= 0) {
+        return val;
+      }
     }
   }
+
   return DEFAULT_COSTS[operationType] ?? 1;
 };
 
 const invokeAiService = async (endpoint, payload) => {
   let response;
+
   try {
     response = await fetch(`${env.aiServiceUrl}${endpoint}`, {
       method: 'POST',
@@ -53,6 +63,7 @@ const invokeAiService = async (endpoint, payload) => {
   }
 
   const data = await response.json().catch(() => null);
+
   if (!response.ok) {
     throw new AppError(
       data?.detail || data?.message || 'AI processing failed',
@@ -60,18 +71,33 @@ const invokeAiService = async (endpoint, payload) => {
       'AI_PROCESSING_ERROR'
     );
   }
+
   return data;
 };
 
-const prepareAuthorizedResourceAndCredits = async ({ user, resourceId, operationType }) => {
-  const resource = await prisma.resource.findUnique({ where: { id: Number(resourceId) } });
+const prepareAuthorizedResourceAndCredits = async ({
+  user,
+  resourceId,
+  operationType,
+}) => {
+  const resource = await prisma.resource.findUnique({
+    where: { id: Number(resourceId) },
+  });
+
   await canUserAccessResource({ resource, user });
 
   if (resource.fileType !== 'PDF') {
-    throw new AppError('AI Study Assistant currently supports PDF documents', 400, 'PDF_REQUIRED');
+    throw new AppError(
+      'AI Study Assistant currently supports PDF documents',
+      400,
+      'PDF_REQUIRED'
+    );
   }
 
   const cost = await getOperationCost(operationType);
+
+  // Initial check for a quick response.
+  // Final deduction is protected by an atomic database condition.
   if (user.aiCredits < cost) {
     throw new AppError(
       `Insufficient AI credits (${user.aiCredits} available, ${cost} required)`,
@@ -81,36 +107,80 @@ const prepareAuthorizedResourceAndCredits = async ({ user, resourceId, operation
   }
 
   let fileBase64 = null;
+
   if (env.storageProvider === 'local') {
     const fullPath = path.resolve(env.localStorageDir, resource.storageKey);
     const buf = await fs.readFile(fullPath).catch(() => null);
+
     if (!buf) {
-      throw new AppError('Document file is missing from storage', 404, 'FILE_OBJECT_MISSING');
+      throw new AppError(
+        'Document file is missing from storage',
+        404,
+        'FILE_OBJECT_MISSING'
+      );
     }
+
     fileBase64 = buf.toString('base64');
   }
 
   return { resource, cost, fileBase64 };
 };
 
+/**
+ * Records successful AI usage and deducts credits atomically.
+ *
+ * updateMany with aiCredits >= cost ensures that simultaneous
+ * requests cannot reduce a user's balance below zero.
+ *
+ * Optional flashcards are saved in the same transaction.
+ */
 const recordSuccessfulAiUsage = async ({
   userId,
   resourceId,
   operationType,
   cost,
   aiResult,
+  flashcards = null,
 }) => {
   const inputTokens = Number(aiResult?.usage?.input_tokens || 0);
   const outputTokens = Number(aiResult?.usage?.output_tokens || 0);
   const estimatedCost = Number(aiResult?.usage?.estimated_cost_usd || 0);
 
   return prisma.$transaction(async (tx) => {
-    const updatedUser = await tx.user.update({
+    // Atomic conditional deduction.
+    const deduction = await tx.user.updateMany({
+      where: {
+        id: userId,
+        aiCredits: { gte: cost },
+      },
+      data: {
+        aiCredits: { decrement: cost },
+      },
+    });
+
+    // No user was updated: balance is insufficient.
+    if (deduction.count !== 1) {
+      throw new AppError(
+        'Insufficient AI credits. Please purchase more credits.',
+        402,
+        'INSUFFICIENT_CREDITS'
+      );
+    }
+
+    const updatedUser = await tx.user.findUnique({
       where: { id: userId },
-      data: { aiCredits: { decrement: cost } },
       select: { aiCredits: true },
     });
 
+    if (!updatedUser) {
+      throw new AppError(
+        'User not found',
+        404,
+        'USER_NOT_FOUND'
+      );
+    }
+
+    // Record the credit transaction.
     await tx.aiCreditTransaction.create({
       data: {
         userId,
@@ -121,6 +191,7 @@ const recordSuccessfulAiUsage = async ({
       },
     });
 
+    // Record successful AI usage.
     await tx.aiUsage.create({
       data: {
         userId,
@@ -134,23 +205,41 @@ const recordSuccessfulAiUsage = async ({
       },
     });
 
+    // Save flashcards inside the same transaction.
+    if (flashcards && flashcards.length > 0) {
+      await tx.flashcard.createMany({
+        data: flashcards.map((card) => ({
+          userId,
+          resourceId,
+          question: card.question,
+          answer: card.answer,
+        })),
+      });
+    }
+
     return updatedUser.aiCredits;
   });
 };
 
 export const askPdf = asyncHandler(async (req, res) => {
   const { resourceId, question, history = [] } = req.body;
+
   if (!resourceId || !question?.trim()) {
-    throw new AppError('resourceId and question are required', 400, 'VALIDATION_ERROR');
+    throw new AppError(
+      'resourceId and question are required',
+      400,
+      'VALIDATION_ERROR'
+    );
   }
 
-  const { resource, cost, fileBase64 } = await prepareAuthorizedResourceAndCredits({
-    user: req.user,
-    resourceId,
-    operationType: 'ASK_PDF',
-  });
+  const { resource, cost, fileBase64 } =
+    await prepareAuthorizedResourceAndCredits({
+      user: req.user,
+      resourceId,
+      operationType: 'ASK_PDF',
+    });
 
-  // Do not deduct credits if AI call fails
+  // Do not deduct credits if AI call fails.
   const aiResult = await invokeAiService('/ask', {
     resource_id: resource.id,
     version: resource.currentVersion,
@@ -180,15 +269,21 @@ export const askPdf = asyncHandler(async (req, res) => {
 
 export const summarisePdf = asyncHandler(async (req, res) => {
   const { resourceId, mode = 'short' } = req.body;
+
   if (!resourceId) {
-    throw new AppError('resourceId is required', 400, 'VALIDATION_ERROR');
+    throw new AppError(
+      'resourceId is required',
+      400,
+      'VALIDATION_ERROR'
+    );
   }
 
-  const { resource, cost, fileBase64 } = await prepareAuthorizedResourceAndCredits({
-    user: req.user,
-    resourceId,
-    operationType: 'SUMMARISE',
-  });
+  const { resource, cost, fileBase64 } =
+    await prepareAuthorizedResourceAndCredits({
+      user: req.user,
+      resourceId,
+      operationType: 'SUMMARISE',
+    });
 
   const aiResult = await invokeAiService('/summarise', {
     resource_id: resource.id,
@@ -217,16 +312,27 @@ export const summarisePdf = asyncHandler(async (req, res) => {
 });
 
 export const generateQuiz = asyncHandler(async (req, res) => {
-  const { resourceId, questionType = 'mcq', difficulty = 'medium', count = 5 } = req.body;
+  const {
+    resourceId,
+    questionType = 'mcq',
+    difficulty = 'medium',
+    count = 5,
+  } = req.body;
+
   if (!resourceId) {
-    throw new AppError('resourceId is required', 400, 'VALIDATION_ERROR');
+    throw new AppError(
+      'resourceId is required',
+      400,
+      'VALIDATION_ERROR'
+    );
   }
 
-  const { resource, cost, fileBase64 } = await prepareAuthorizedResourceAndCredits({
-    user: req.user,
-    resourceId,
-    operationType: 'GENERATE_QUIZ',
-  });
+  const { resource, cost, fileBase64 } =
+    await prepareAuthorizedResourceAndCredits({
+      user: req.user,
+      resourceId,
+      operationType: 'GENERATE_QUIZ',
+    });
 
   const aiResult = await invokeAiService('/generate-quiz', {
     resource_id: resource.id,
@@ -256,16 +362,26 @@ export const generateQuiz = asyncHandler(async (req, res) => {
 });
 
 export const generateFlashcards = asyncHandler(async (req, res) => {
-  const { resourceId, count = 8, saveToDeck = true } = req.body;
+  const {
+    resourceId,
+    count = 8,
+    saveToDeck = true,
+  } = req.body;
+
   if (!resourceId) {
-    throw new AppError('resourceId is required', 400, 'VALIDATION_ERROR');
+    throw new AppError(
+      'resourceId is required',
+      400,
+      'VALIDATION_ERROR'
+    );
   }
 
-  const { resource, cost, fileBase64 } = await prepareAuthorizedResourceAndCredits({
-    user: req.user,
-    resourceId,
-    operationType: 'GENERATE_FLASHCARDS',
-  });
+  const { resource, cost, fileBase64 } =
+    await prepareAuthorizedResourceAndCredits({
+      user: req.user,
+      resourceId,
+      operationType: 'GENERATE_FLASHCARDS',
+    });
 
   const aiResult = await invokeAiService('/generate-flashcards', {
     resource_id: resource.id,
@@ -275,23 +391,15 @@ export const generateFlashcards = asyncHandler(async (req, res) => {
   });
 
   const cards = aiResult.flashcards || [];
-  if (saveToDeck && cards.length > 0) {
-    await prisma.flashcard.createMany({
-      data: cards.map((c) => ({
-        userId: req.user.id,
-        resourceId: resource.id,
-        question: c.question,
-        answer: c.answer,
-      })),
-    });
-  }
 
+  // Credit deduction and flashcard saving happen together.
   const remainingCredits = await recordSuccessfulAiUsage({
     userId: req.user.id,
     resourceId: resource.id,
     operationType: 'GENERATE_FLASHCARDS',
     cost,
     aiResult,
+    flashcards: saveToDeck ? cards : null,
   });
 
   res.json({
@@ -306,15 +414,21 @@ export const generateFlashcards = asyncHandler(async (req, res) => {
 
 export const analysePyp = asyncHandler(async (req, res) => {
   const { resourceId } = req.body;
+
   if (!resourceId) {
-    throw new AppError('resourceId is required', 400, 'VALIDATION_ERROR');
+    throw new AppError(
+      'resourceId is required',
+      400,
+      'VALIDATION_ERROR'
+    );
   }
 
-  const { resource, cost, fileBase64 } = await prepareAuthorizedResourceAndCredits({
-    user: req.user,
-    resourceId,
-    operationType: 'PYP_ANALYSIS',
-  });
+  const { resource, cost, fileBase64 } =
+    await prepareAuthorizedResourceAndCredits({
+      user: req.user,
+      resourceId,
+      operationType: 'PYP_ANALYSIS',
+    });
 
   const aiResult = await invokeAiService('/analyse-pyp', {
     resource_id: resource.id,
@@ -341,24 +455,34 @@ export const analysePyp = asyncHandler(async (req, res) => {
 });
 
 export const getAiUsage = asyncHandler(async (req, res) => {
-  const [usages, transactions] = await Promise.all([
+  const [usages, transactions, user] = await Promise.all([
     prisma.aiUsage.findMany({
       where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' },
       take: 30,
-      include: { resource: { select: { id: true, title: true } } },
+      include: {
+        resource: {
+          select: { id: true, title: true },
+        },
+      },
     }),
+
     prisma.aiCreditTransaction.findMany({
       where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' },
       take: 30,
+    }),
+
+    prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: { aiCredits: true },
     }),
   ]);
 
   res.json({
     success: true,
     data: {
-      aiCredits: req.user.aiCredits,
+      aiCredits: user?.aiCredits ?? 0,
       usages,
       transactions,
     },
@@ -368,21 +492,45 @@ export const getAiUsage = asyncHandler(async (req, res) => {
 export const listFlashcards = asyncHandler(async (req, res) => {
   const flashcards = await prisma.flashcard.findMany({
     where: { userId: req.user.id },
-    include: { resource: { select: { id: true, title: true } } },
+    include: {
+      resource: {
+        select: { id: true, title: true },
+      },
+    },
     orderBy: { createdAt: 'desc' },
   });
-  res.json({ success: true, data: { flashcards } });
+
+  res.json({
+    success: true,
+    data: { flashcards },
+  });
 });
 
 export const toggleFlashcardMastered = asyncHandler(async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
-  const existing = await prisma.flashcard.findFirst({ where: { id, userId: req.user.id } });
+
+  const existing = await prisma.flashcard.findFirst({
+    where: {
+      id,
+      userId: req.user.id,
+    },
+  });
+
   if (!existing) {
-    throw new AppError('Flashcard not found', 404, 'NOT_FOUND');
+    throw new AppError(
+      'Flashcard not found',
+      404,
+      'NOT_FOUND'
+    );
   }
+
   const updated = await prisma.flashcard.update({
     where: { id },
     data: { mastered: !existing.mastered },
   });
-  res.json({ success: true, data: { flashcard: updated } });
+
+  res.json({
+    success: true,
+    data: { flashcard: updated },
+  });
 });
