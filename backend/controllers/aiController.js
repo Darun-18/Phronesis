@@ -43,20 +43,33 @@ const getOperationCost = async (operationType) => {
 };
 
 const invokeAiService = async (endpoint, payload) => {
+  const baseUrl = env.aiServiceUrl.replace(/\/+$/, '');
+  const url = `${baseUrl}${endpoint}`;
+
   let response;
 
   try {
-    response = await fetch(`${env.aiServiceUrl}${endpoint}`, {
+    console.log(`[AI SERVICE] Requesting: ${url}`);
+
+    response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-AI-Service-Secret': env.aiServiceSecret,
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(120000),
     });
-  } catch {
+  } catch (error) {
+    console.error('[AI SERVICE CONNECTION ERROR]', {
+      url,
+      message: error.message,
+      cause: error.cause?.message,
+      code: error.cause?.code,
+    });
+
     throw new AppError(
-      'AI Study Assistant service is currently unreachable. Start ai-service on port 8000.',
+      'AI Study Assistant connection failed. Check backend logs.',
       503,
       'AI_SERVICE_UNAVAILABLE'
     );
@@ -65,6 +78,12 @@ const invokeAiService = async (endpoint, payload) => {
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
+    console.error('[AI SERVICE RESPONSE ERROR]', {
+      url,
+      status: response.status,
+      detail: data?.detail,
+    });
+
     throw new AppError(
       data?.detail || data?.message || 'AI processing failed',
       response.status >= 500 ? 502 : response.status,
