@@ -47,13 +47,29 @@ app.use(
 );
 
 // Cross-origin requests.
+// Cross-origin requests.
+const allowedOrigins = [
+  'https://phronesislearn.online',
+  'https://www.phronesislearn.online',
+  'http://localhost:5173',
+  env.clientOrigin,
+].filter(Boolean);
+
 app.use(
   cors({
-    origin: env.clientOrigin,
+    origin: (origin, callback) => {
+      // Allow requests without an Origin header, such as server-to-server.
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error(`CORS blocked origin: ${origin}`));
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   })
 );
-
 // General API rate limiting.
 app.use(
   rateLimit({
