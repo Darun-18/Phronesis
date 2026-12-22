@@ -201,10 +201,10 @@ export default function LandingPage() {
                   }`}
                 />
                 {health?.status === 'ok'
-                  ? `API Connected • Phase ${health.phase} Active`
-                  : apiError
-                    ? 'Platform Preview • API Temporarily Unavailable'
-                    : 'Connecting to Phronesis...'}
+  ? 'Connected to Phronesis'
+  : apiError
+    ? 'Platform API Unavailable'
+    : 'Connecting to Phronesis...'}
               </div>
 
               <h1 className="mt-6 text-4xl font-extrabold tracking-tight text-navy-950 sm:text-5xl lg:text-6xl">
